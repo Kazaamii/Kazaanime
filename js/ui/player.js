@@ -1601,6 +1601,7 @@ export function createPlayer({
                 else again.dataset.frameGuard = 'off';
                 if (guarded && isStrictAdServer(server)) applyStrictFramePolicy(again);
                 again.addEventListener('load', () => { if (my === token) markLoaded?.(); });
+                syncAdBlockToggle();
                 again.src = urlOf(server);
                 stage.replaceChildren(again);
                 frame = again;
