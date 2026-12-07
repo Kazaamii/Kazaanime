@@ -645,6 +645,12 @@ export const PLAYER = Object.freeze({
         hardStallMs: 20000,
         maxRecoveries: 2,
         checkEveryMs: 2500,
+        /**
+         * Putaran 28: bilah "Video belum berjalan? / Coba server ini" hanya untuk embed yang
+         * tidak melaporkan progres. Embed sehat yang tidak mengirim `postMessage` tidak boleh
+         * diganggu terus-menerus: bilah muncul sekali per server/episode lalu hilang sendiri.
+         */
+        hintAutoHideMs: 20000,
     }),
     /** Urutan subtitle yang dipilih otomatis (kode bahasa). */
     subtitlePriority: Object.freeze(['id', 'en']),

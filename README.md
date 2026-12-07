@@ -1951,7 +1951,7 @@ Yang **tidak** berubah: daftar host & pola iklan, `strictMaxTakeovers: 1`, laran
 `allow-popups`/`allow-top-navigation*`, tidak ada pelepas sandbox, dan tidak ada retry/bypass untuk
 403/429/challenge.
 
-**Verifikasi.** `npm test` **641 tes lulus** (7 tes baru di
+**Verifikasi.** `npm test` **642 tes lulus** (8 tes baru di
 `server/test/round28-animeku-playable.test.js`, termasuk pemeriksaan bahwa sandbox **tidak**
 mendapat token popup). Uji DOM nyata: dengan penanda AnimeKu 6 jam aktif, halaman memutar
 `https://puterin.biz/e/…` dengan sandbox baru (satu iframe, satu panggilan episode); video yang

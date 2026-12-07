@@ -127,3 +127,12 @@ test('player: server Sub Indo yang datang terlambat tetap diputar (hanya saat ma
     // Tidak semua server gagal: tombol tetap diperbarui setelah peralihan.
     assert.match(fn, /renderServers\(\);/);
 });
+
+test('config: bilah hint punya batas sembunyi yang terdefinisi (bukan hanya fallback)', () => {
+    const start = configJs.indexOf('buffering: Object.freeze({');
+    const buffering = configJs.slice(start, configJs.indexOf('}),', configJs.indexOf('checkEveryMs', start)) + 3);
+    assert.match(buffering, /hintAutoHideMs: 20000/);
+    // Bilah tidak menetap: nilai harus masuk akal (5–60 dtk).
+    const ms = Number(configJs.match(/hintAutoHideMs: (\d+)/)?.[1]);
+    assert.ok(ms >= 5000 && ms <= 60000, `hintAutoHideMs ${ms} harus di rentang 5–60 dtk`);
+});
