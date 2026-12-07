@@ -271,7 +271,14 @@ function renderSearch({ append = null } = {}) {
     });
 
     const failed = SEARCH_SOURCE_ORDER.filter((s) => state.errors[s]);
-    const counts = SEARCH_SOURCE_ORDER.map((s) => `${SHORT_NAMES[s]} (${state.bySource[s].length})`).join(' + ');
+    /*
+     * Putaran 29: `state.bySource[s]` hanya terisi setelah `resetSearch()` (dipanggil saat
+     * pencarian pertama). Saat pengguna mengklik tab sumber SEBELUM pencarian dijalankan —
+     * mis. membuka search.html lalu langsung memilih tab Oploverz — kuncinya masih kosong dan
+     * `.length` melempar TypeError, sehingga renderSearch() berhenti di tengah: hitungan tab dan
+     * daftar hasil tidak pernah diperbarui. Fallback `|| []` membuat jalur ini aman.
+     */
+    const counts = SEARCH_SOURCE_ORDER.map((s) => `${SHORT_NAMES[s]} (${(state.bySource[s] || []).length})`).join(' + ');
     const perSite = SITE_SOURCES
         .map((site) => `${SITE_LABELS[site]} (${state.siteItems.filter((anime) => siteOfSuggestion(anime) === site).length})`)
         .join(' + ');
@@ -342,6 +349,8 @@ async function runSearch({ append = false } = {}) {
         const r = res[s];
         state.errors[s] = r.error && r.error.kind !== 'abort' ? r.error : null;
         state.hasNext[s] = r.hasNext;
+        state.bySource[s] ??= [];
+        state.sourceSeen[s] ??= new Set();
         fresh[s] = r.items.filter((anime) => {
             if (state.sourceSeen[s].has(anime.id)) return false;
             state.sourceSeen[s].add(anime.id);

@@ -16,6 +16,16 @@
     --bg-dark:#0f0f1a;--bg-dark-2:#141425;
     --bg-card:#1a1a2e;--bg-card-hover:#222240;
     --text-primary:#fff;--text-secondary:#a0a0c0;
+    /*
+     * Putaran 29: dua token ini dipakai di beberapa tempat (label filter, placeholder, catatan
+     * katalog, legenda sumber, dan pesan galat) tetapi TIDAK PERNAH didefinisikan. Nilai
+     * `color:var(--text-muted)` yang tidak terdefinisi membuat properti tidak sah → warna
+     * kembali ke `inherit`, sehingga label/placeholder tampil seputih teks utama (bukan redup).
+     * Nilainya warna tetap (bukan color-mix) supaya sah di semua peramban; tema di bawah
+     * menimpanya dengan tint yang cocok bila perlu.
+     */
+    --text-muted:#6f6f8c;
+    --danger:#ef4444;
     --gradient-1:linear-gradient(135deg,var(--primary),var(--secondary));
     --gradient-2:linear-gradient(135deg,var(--accent),var(--secondary));
     --shadow-glow:0 0 20px rgba(var(--primary-rgb),.3);
@@ -31,12 +41,12 @@
 }
 
 /* ---------- 6 tema tambahan (total 7 bersama Sakura) ---------- */
-[data-theme="autumn"]{--primary:#e67e22;--primary-rgb:230,126,34;--primary-dark:#d35400;--secondary:#c0392b;--secondary-rgb:192,57,43;--accent:#f39c12;--accent-rgb:243,156,18;--bg-dark:#1a0f0a;--bg-dark-2:#241410;--bg-card:#2e1a12;--bg-card-hover:#3d2418;--text-secondary:#c0a080;--hero-bg:linear-gradient(135deg,#2e1a12,#3d2418,#5d3a1a)}
-[data-theme="winter"]{--primary:#74b9ff;--primary-rgb:116,185,255;--primary-dark:#0984e3;--secondary:#a29bfe;--secondary-rgb:162,155,254;--accent:#81ecec;--accent-rgb:129,236,236;--bg-dark:#0a0f1a;--bg-dark-2:#0e1525;--bg-card:#121e36;--bg-card-hover:#1a2a4a;--text-secondary:#8ab4d0;--hero-bg:linear-gradient(135deg,#121e36,#1a2a4a,#0e3460)}
-[data-theme="summer"]{--primary:#fdcb6e;--primary-rgb:253,203,110;--primary-dark:#e17055;--secondary:#00cec9;--secondary-rgb:0,206,201;--accent:#55efc4;--accent-rgb:85,239,196;--bg-dark:#0f1a18;--bg-dark-2:#142520;--bg-card:#1a2e28;--bg-card-hover:#224038;--text-secondary:#a0c0b0;--hero-bg:linear-gradient(135deg,#1a2e28,#16403e,#0f6050)}
-[data-theme="midnight"]{--primary:#a855f7;--primary-rgb:168,85,247;--primary-dark:#7c3aed;--secondary:#6366f1;--secondary-rgb:99,102,241;--accent:#c4b5fd;--accent-rgb:196,181,253;--bg-dark:#050510;--bg-dark-2:#0a0a1a;--bg-card:#0f0f24;--bg-card-hover:#1a1a3e;--text-secondary:#8080b0;--hero-bg:linear-gradient(135deg,#0f0f24,#1a0a3e,#0f0460)}
-[data-theme="neon"]{--primary:#ff00ff;--primary-rgb:255,0,255;--primary-dark:#c0c;--secondary:#0ff;--secondary-rgb:0,255,255;--accent:#39ff14;--accent-rgb:57,255,20;--bg-dark:#0a0a0a;--bg-dark-2:#111;--bg-card:#1a1a1a;--bg-card-hover:#2a2a2a;--text-secondary:#808080;--hero-bg:linear-gradient(135deg,#1a1a1a,#0a0a2e,#1a0a2e)}
-[data-theme="forest"]{--primary:#00b894;--primary-rgb:0,184,148;--primary-dark:#00a381;--secondary:#55efc4;--secondary-rgb:85,239,196;--accent:#ffeaa7;--accent-rgb:255,234,167;--bg-dark:#0a1a0f;--bg-dark-2:#0f2514;--bg-card:#142e1a;--bg-card-hover:#1a4022;--text-secondary:#80b090;--hero-bg:linear-gradient(135deg,#142e1a,#1a4022,#0f6030)}
+[data-theme="autumn"]{--primary:#e67e22;--primary-rgb:230,126,34;--primary-dark:#d35400;--secondary:#c0392b;--secondary-rgb:192,57,43;--accent:#f39c12;--accent-rgb:243,156,18;--bg-dark:#1a0f0a;--bg-dark-2:#241410;--bg-card:#2e1a12;--bg-card-hover:#3d2418;--text-secondary:#c0a080;--hero-bg:linear-gradient(135deg,#2e1a12,#3d2418,#5d3a1a);--text-muted:#7d6450}
+[data-theme="winter"]{--primary:#74b9ff;--primary-rgb:116,185,255;--primary-dark:#0984e3;--secondary:#a29bfe;--secondary-rgb:162,155,254;--accent:#81ecec;--accent-rgb:129,236,236;--bg-dark:#0a0f1a;--bg-dark-2:#0e1525;--bg-card:#121e36;--bg-card-hover:#1a2a4a;--text-secondary:#8ab4d0;--hero-bg:linear-gradient(135deg,#121e36,#1a2a4a,#0e3460);--text-muted:#5f7d92}
+[data-theme="summer"]{--primary:#fdcb6e;--primary-rgb:253,203,110;--primary-dark:#e17055;--secondary:#00cec9;--secondary-rgb:0,206,201;--accent:#55efc4;--accent-rgb:85,239,196;--bg-dark:#0f1a18;--bg-dark-2:#142520;--bg-card:#1a2e28;--bg-card-hover:#224038;--text-secondary:#a0c0b0;--hero-bg:linear-gradient(135deg,#1a2e28,#16403e,#0f6050);--text-muted:#6b8478}
+[data-theme="midnight"]{--primary:#a855f7;--primary-rgb:168,85,247;--primary-dark:#7c3aed;--secondary:#6366f1;--secondary-rgb:99,102,241;--accent:#c4b5fd;--accent-rgb:196,181,253;--bg-dark:#050510;--bg-dark-2:#0a0a1a;--bg-card:#0f0f24;--bg-card-hover:#1a1a3e;--text-secondary:#8080b0;--hero-bg:linear-gradient(135deg,#0f0f24,#1a0a3e,#0f0460);--text-muted:#5c5c85}
+[data-theme="neon"]{--primary:#ff00ff;--primary-rgb:255,0,255;--primary-dark:#c0c;--secondary:#0ff;--secondary-rgb:0,255,255;--accent:#39ff14;--accent-rgb:57,255,20;--bg-dark:#0a0a0a;--bg-dark-2:#111;--bg-card:#1a1a1a;--bg-card-hover:#2a2a2a;--text-secondary:#808080;--hero-bg:linear-gradient(135deg,#1a1a1a,#0a0a2e,#1a0a2e);--text-muted:#6b6b6b}
+[data-theme="forest"]{--primary:#00b894;--primary-rgb:0,184,148;--primary-dark:#00a381;--secondary:#55efc4;--secondary-rgb:85,239,196;--accent:#ffeaa7;--accent-rgb:255,234,167;--bg-dark:#0a1a0f;--bg-dark-2:#0f2514;--bg-card:#142e1a;--bg-card-hover:#1a4022;--text-secondary:#80b090;--hero-bg:linear-gradient(135deg,#142e1a,#1a4022,#0f6030);--text-muted:#5b7d67}
 
 /* ---------- Elemen global ---------- */
 body{font-family:var(--font-body);font-size:15px;line-height:1.5;-webkit-text-size-adjust:100%;text-size-adjust:100%;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;background:radial-gradient(ellipse 48rem 34rem at 8% 4%,rgba(var(--primary-rgb),.12),transparent 72%),radial-gradient(ellipse 42rem 36rem at 96% 30%,rgba(var(--secondary-rgb),.1),transparent 74%),radial-gradient(ellipse 52rem 40rem at 50% 100%,rgba(var(--accent-rgb),.055),transparent 76%),var(--bg-dark);color:var(--text-primary);min-height:100vh;overflow-x:hidden;transition:background .4s}
