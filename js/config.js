@@ -431,8 +431,16 @@ export const PLAYER = Object.freeze({
     /** Maks. menunggu hasil scraping sebelum memutar server cadangan (ms). Hasil yang datang
      *  belakangan tetap ditambahkan sebagai tombol server tanpa memutus video. */
     scrapeWaitMs: 8000,
-    /** iframe tidak selesai dimuat dalam waktu ini (ms) → otomatis pindah ke server berikutnya. */
-    loadTimeout: 15000,
+    /**
+     * iframe tidak selesai dimuat dalam waktu ini (ms) → otomatis pindah ke server berikutnya.
+     *
+     * Putaran 28: 15000 → 25000. Pemutar AnimeKu (Puterin) baru memanggil `/api/pk` lalu
+     * mendekripsi konfigurasi sebelum memasang `<video>`; di jaringan ponsel lambat, 15 detik
+     * habis SEBELUM dokumen pemutar selesai dimuat, sehingga server dilewati padahal sehat
+     * (gejala: "AnimeKu buffering terus, tidak bisa di-play"). Batas 25 detik tetap di bawah
+     * kesabaran pengguna dan tetap memindahkan server bila embed benar-benar mati.
+     */
+    loadTimeout: 25000,
     /** Auto-next default (user bisa mengubahnya; pilihan tersimpan di localStorage). */
     autoNextDefault: true,
     /** Tombol episode per tab rentang (One Piece 1000+ episode → 1–100, 101–200, ...). */
@@ -479,7 +487,7 @@ export const PLAYER = Object.freeze({
          * `allow-top-navigation*`. `allow-same-origin` + `allow-scripts` dipertahankan supaya
          * pemutar yang butuh storage/worker tetap jalan.
          */
-        policy: 'allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock allow-downloads',
+        policy: 'allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock allow-downloads allow-autoplay allow-encrypted-media',
         /**
          * Putaran 15 (24 Okt 2026) — permintaan pengguna: *"server Yang sub English tidak boleh ada
          * sandbox … untuk semua server selain dari anime ku dan oploverz ada tombol matikan fitur
@@ -493,6 +501,15 @@ export const PLAYER = Object.freeze({
         /**
          * Putaran 19 (24 Okt 2026) — permintaan pengguna: *"perkuat lagi untuk yang di animeku"*.
          *
+         * Putaran 28 — keluhan *"animeku buffering trus gk bisa di play"*.
+         *
+         * `allow-autoplay` & `allow-encrypted-media` ditambahkan. Keduanya HANYA mengizinkan
+         * pemutaran media (kontrol autoplay milik iframe & pemutaran bertoken DRM/EME) dan
+         * TIDAK memberi jalan ke jendela baru — `allow-popups`, `allow-popups-to-escape-sandbox`,
+         * `allow-top-navigation*`, `allow-modals`, `allow-forms` (AnimeKu) tetap tidak ada.
+         * Tanpa keduanya, pemutar embed seperti Puterin (AnimeKu) bisa diam di layar
+         * "Menyiapkan pemutar…"/buffering karena `video.play()` ditolak oleh sandbox.
+         *
          * Situs di sini memakai `strictPolicy` (sandbox lebih ketat) SELAIN kebijakan dasar di atas.
          * `allow-forms` & `allow-downloads` dibuang: formulir tersembunyi (`<form target="_blank">`)
          * dan unduhan otomatis adalah jalur yang dipakai lapisan iklan untuk membuka jendela/tab
@@ -501,7 +518,7 @@ export const PLAYER = Object.freeze({
          * tetap satu untuk AnimeKu & Oploverz.
          */
         strictSources: Object.freeze(['animeku']),
-        strictPolicy: 'allow-scripts allow-same-origin allow-presentation allow-orientation-lock',
+        strictPolicy: 'allow-scripts allow-same-origin allow-presentation allow-orientation-lock allow-autoplay allow-encrypted-media',
     }),
     /**
      * Server luar (bukan AnimeKu/Oploverz) — putaran 15.

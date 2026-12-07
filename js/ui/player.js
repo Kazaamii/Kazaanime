@@ -588,6 +588,15 @@ export function createPlayer({
     let watchTimer = 0;
     /** Bilah "video belum berjalan" untuk embed yang termuat tetapi tidak memutar (putaran 27). */
     let playbackHint = null;
+    /** Timer sembunyi-otomatis bilah tersebut. */
+    let playbackHintTimer = 0;
+    /**
+     * Kunci bilah yang sudah pernah tampil pada sesi ini — `serverId|ep`, atau `site:<id>` untuk
+     * peringatan "dilewati otomatis". Embed sehat yang tidak mengirim progres tidak boleh
+     * diganggu bilah berulang.
+     * @type {Set<string>}
+     */
+    const playbackHintSeen = new Set();
     /** Tandai server aktif "termuat" (dipakai event load & pesan progres dari player). */
     let markLoaded = null;
     let token = 0;
@@ -744,6 +753,19 @@ export function createPlayer({
     }
 
     /**
+     * Putaran 28: beri bilah penjelasan bila server Sub Indo aktif dilewati karena ingatan iklan.
+     * Toasts hilang setelah beberapa detik; bilah ini menetap di bawah pemutar (dengan tombol
+     * "Coba server ini") sampai pengguna menutupnya atau 20 detik berlalu.
+     */
+    function explainSkippedSites() {
+        const active = current();
+        if (!active || !isSubIndoServer(active)) return;
+        const site = siteOf(active);
+        if (!adBlocked.has(active.id) && !adBlockedSites.has(site)) return;
+        mountPlaybackHint(token, active, { scope: 'site' });
+    }
+
+    /**
      * Pilih server otomatis: lewati server ber-popup berulang (sesi & antar-halaman) **dan**
      * server yang sudah gagal. Server yang ditandai tetap bisa dipilih manual lewat tombolnya.
      * @param {StreamServer[]} list
@@ -751,7 +773,31 @@ export function createPlayer({
      */
     function pickAuto(list, { skipFailed = false } = {}) {
         const usable = list.filter((s) => !autoBlocked(s));
-        return usable.find((s) => !skipFailed || !failed.has(s.id)) || null;
+        const pick = usable.find((s) => !skipFailed || !failed.has(s.id)) || null;
+        /*
+         * Putaran 28 — keluhan "AnimeKu buffering terus, tidak bisa di-play".
+         *
+         * Ingatan "iklannya berulang" berlaku untuk SELURUH situs selama 6 jam dan tidak pernah
+         * ditampilkan lagi setelah toast pertama. Akibatnya pengguna yang penanda AnimeKu-nya aktif
+         * mendapat pemutar tanpa server Sub Indo, tanpa penjelasan dan tanpa jalan keluar.
+         * Bila pemilihan otomatis hanya menyisakan server tanpa Sub Indo, situs yang ditandai
+         * diberi kesempatan SEKALI lagi pada episode ini (penanda tidak dihapus — bila iklannya
+         * benar-benar berulang, penandaan terjadi lagi dan pindah server tetap otomatis).
+         */
+        if (pick && !isSubIndoServer(pick)) {
+            // Dicari di `list` (bukan `usable`): server Sub Indo justru yang barusan dibuang
+            // `autoBlocked()` — itulah yang ingin dicoba sekali lagi.
+            const returned = list.find((s) => isSubIndoServer(s) && (!skipFailed || !failed.has(s.id)));
+            if (returned) {
+                showToast(
+                    `${PLAYER.siteLabels?.[siteOf(returned)] || 'Server Sub Indo'} dicoba lagi — sebelumnya dilewati otomatis karena iklan berulang.`,
+                    'info',
+                    6000,
+                );
+                return returned;
+            }
+        }
+        return pick;
     }
 
     /* ---------------------------------------------------------------- */
@@ -976,29 +1022,47 @@ export function createPlayer({
     }
 
     /**
-     * Putaran 27 — *"Stream selalu bufering"*.
+     * Bilah "video belum berjalan" di bawah pemutar (putaran 27 & 28).
      *
      * Embed lintas-domain tidak bisa dibaca isinya: ada yang hanya menampilkan
      * "This video file cannot be played" padahal dokumennya sudah `load`, dan ada yang tidak
      * pernah mengirim pesan progres. Pengawas sengaja TIDAK memindahkan server otomatis untuk
      * embed (bisa memutus video yang sehat atau yang sedang dijeda), jadi pengguna diberi bilah
-     * kecil di bawah pemutar: *"Video belum berjalan?"* dengan tombol muat ulang (tetap di server
-     * yang sama) dan server lain. Bilah ini tidak menutupi gambar dan tidak menghalangi klik ke
+     * kecil di bawah pemutar. Bilah ini tidak menutupi gambar dan tidak menghalangi klik ke
      * pemutar (seperti halnya lapisan anti-iklan).
+     *
+     * Dua cakupan:
+     *  - `server` (bawaan): embed ini termuat tetapi tidak memberi tanda berjalan;
+     *  - `site`: server ini DILEWATI otomatis karena perlindungan iklan mengingat situsnya
+     *    (AnimeKu 6 jam, `PLAYER.adTakeover.persistSources`). Tanpa bilah ini pengguna hanya
+     *    melihat pemutar kosong tanpa tahu bahwa tombolnya bisa diklik untuk mencoba lagi —
+     *    keluhan "AnimeKu buffering terus, tidak bisa di-play" (putaran 28).
      * @param {number} my token pemutaran
-     * @param {StreamServer} server
+     * @param {StreamServer} server server yang sedang diputar
+     * @param {{scope?: 'server'|'site'}} [opts]
      */
-    function mountPlaybackHint(my, server) {
+    function mountPlaybackHint(my, server, opts = {}) {
         removePlaybackHint();
         if (my !== token) return;
+        const siteScope = opts.scope === 'site';
+        // Sekali per server/episode (atau sekali per situs): cukup memberi tahu, bukan mengulang terus.
+        const key = siteScope ? `site:${siteOf(server)}` : `${server.id}|${ep}`;
+        if (playbackHintSeen.has(key)) return;
+        playbackHintSeen.add(key);
+        const autoHideMs = PLAYER.buffering?.hintAutoHideMs || 20000;
+        const siteName = PLAYER.siteLabels?.[siteOf(server)] || server.name;
         const bar = document.createElement('div');
         bar.className = 'player-playback-hint';
         bar.id = PLAYBACK_HINT_ID;
         bar.setAttribute('role', 'status');
+        const text = siteScope
+            ? `Video belum berjalan? Perlindungan iklan melewati ${siteName} otomatis karena iklannya berulang di perangkat ini.`
+            : 'Video belum berjalan di server ini?';
+        const reloadLabel = siteScope ? 'Coba server ini' : 'Muat ulang';
         bar.innerHTML = String(html`
-            <span class="player-playback-hint-text">${icon('triangle-alert')} Video belum berjalan di server ini?</span>
+            <span class="player-playback-hint-text">${icon('triangle-alert')} ${text}</span>
             <span class="player-playback-hint-actions">
-                <button type="button" class="player-playback-hint-btn" data-hint-action="reload">Muat ulang</button>
+                <button type="button" class="player-playback-hint-btn" data-hint-action="reload">${reloadLabel}</button>
                 <button type="button" class="player-playback-hint-btn player-playback-hint-btn--ghost" data-hint-action="next">Server lain</button>
                 <button type="button" class="player-playback-hint-close" data-hint-action="dismiss" aria-label="Tutup petunjuk">×</button>
             </span>`);
@@ -1009,9 +1073,21 @@ export function createPlayer({
             if (action === 'reload') {
                 if (my !== token) return;
                 removePlaybackHint();
+                // Putaran 28: tombol ini juga jalan keluar dari "dilewati otomatis" — pengguna
+                // MEMINTA server ini dicoba, jadi tanda ingatan situs dilepas dulu.
+                const site = siteOf(server);
+                if (adBlockedSites.has(site)) {
+                    adBlockedSites.delete(site);
+                    forgetAdRepeatSite(site);
+                    // Kesempatan baru: hitungan pembajakan lama tidak boleh memutus percobaan ini.
+                    adTakeovers.delete(server.id);
+                    adBlocked.delete(server.id);
+                }
+                failed.delete(server.id);
+                if (siteScope) showToast(`Mencoba ${siteName} lagi…`, 'info');
+                else showToast('Memuat ulang server ini…', 'info');
                 watch?.resume();
                 play(byId(server.id) || server);
-                showToast('Memuat ulang server ini…', 'info');
             } else if (action === 'next') {
                 nextServer();
             } else {
@@ -1020,9 +1096,18 @@ export function createPlayer({
         });
         stage.append(bar);
         playbackHint = bar;
+        // Sembunyi sendiri: pada embed sehat yang tidak melapor, bilah tidak menetap di layar.
+        if (autoHideMs > 0) {
+            playbackHintTimer = setTimeout(() => {
+                playbackHintTimer = 0;
+                removePlaybackHint();
+            }, autoHideMs);
+        }
     }
 
     function removePlaybackHint() {
+        clearTimeout(playbackHintTimer);
+        playbackHintTimer = 0;
         if (!playbackHint) return;
         playbackHint.remove();
         playbackHint = null;
@@ -1903,6 +1988,7 @@ export function createPlayer({
         adBlockedSites.clear();
         popupEvents.clear();
         rememberedNotified.clear();
+        playbackHintSeen.clear();
         const first = available()[0];
         if (first) play(first);
         else emit('retry', { ep }); // tidak ada id → watch.js mencari ulang data anime
@@ -2095,8 +2181,13 @@ export function createPlayer({
             const keepCurrent = previous?.available && !autoBlocked(previous) ? previous : null;
             notifyRemembered();
             const first = keepCurrent || pickAuto(available()) || available()[0];
-            if (first) play(first);
-            else exhaust();
+            if (first) {
+                play(first);
+                // Putaran 28: bila server Sub Indo masih dilewati (ingatan iklan), jelaskan di
+                // bawah pemutar — toast lama hilang setelah 9 detik dan pengguna hanya melihat
+                // pemutar tanpa Sub Indo ("AnimeKu tidak bisa di-play").
+                explainSkippedSites();
+            } else exhaust();
         },
 
         /**
@@ -2110,6 +2201,23 @@ export function createPlayer({
             if (state === 'loading' || state === 'playing') {
                 const cur = current();
                 if (cur?.available) {
+                    /*
+                     * Putaran 28 — keluhan *"animeku buffering trus gk bisa di play"*.
+                     *
+                     * Server Sub Indo (AnimeKu) datang dari scraping dan sering tiba SETELAH
+                     * server cadangan mulai dimuat. Dulu server cadangan itu dibiarkan berjalan,
+                     * jadi Sub Indo tidak pernah diputar dan pengguna hanya melihat pemutar yang
+                     * berputar tanpa video. Selama pemutaran masih 'loading' (belum ada video yang
+                     * benar-benar berjalan) peralihan ini tidak memutus apa pun; setelah 'playing'
+                     * perilaku lama dipertahankan (jangan memutus tontonan yang sudah jalan).
+                     */
+                    if (state === 'loading' && !isSubIndoServer(cur)) {
+                        const subIndo = pickAuto(available().filter((s) => isSubIndoServer(s)), { skipFailed: true });
+                        if (subIndo) {
+                            play(subIndo);
+                            return;
+                        }
+                    }
                     renderServers();
                     return;
                 }

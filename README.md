@@ -1933,6 +1933,30 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
+### Perubahan perilaku (7 Des 2026 — putaran kedua puluh delapan: AnimeKu buffering & tidak bisa diputar)
+
+Permintaan pengguna: *"perbaiki animeku buferring trus gk bisa di play harus fixxxx"*.
+
+Empat penyebab ditemukan dengan menjalankan halaman `watch.html` sungguhan di DOM (jsdom) memakai
+respons backend yang meniru AnimeKu/Puterin — bukan dugaan:
+
+| Bukti | Penyebab | Perbaikan |
+| --- | --- | --- |
+| Iframe AnimeKu dipasang dengan `sandbox="allow-scripts allow-same-origin allow-presentation allow-orientation-lock"` | Iframe ber-sandbox **memblokir autoplay** dan pemutaran bertoken EME. Pemutar Puterin (host AnimeKu) menyiapkan `<video>` lewat `window.__PX` → `/api/pk` → dekripsi AES-256-GCM, lalu `play()` — permintaan yang ditolak sandbox, sehingga layar berhenti di "Menyiapkan pemutar…" / buffering. | `allow-autoplay` + `allow-encrypted-media` ditambahkan ke `frameGuard.policy` **dan** `strictPolicy`. Keduanya hanya izin media: `allow-popups`, `allow-top-navigation*`, `allow-modals` tetap tidak ada, dan AnimeKu tetap tanpa `allow-forms`/`allow-downloads`. |
+| `PLAYER.loadTimeout` 15 dtk | Iframe dianggap gagal sebelum Puterin selesai memanggil `/api/pk` & memasang video (jaringan ponsel). Server sehat dilewati → pemutar pindah ke MegaPlay yang menampilkan error 232011. | 25 dtk. Jalur timeout tetap memindahkan server bila embed benar-benar mati. |
+| Penanda "iklannya berulang" AnimeKu (6 jam) tidak pernah dijelaskan lagi setelah toast 9 dtk | Pengguna melihat pemutar tanpa Sub Indo, tombol AnimeKu bertanda **iklan**, dan tidak tahu bahwa tombolnya bisa diklik. | (a) `pickAuto` mencoba lagi situs Sub Indo **sekali** pada episode itu bila pilihan otomatis hanya menyisakan server non-Sub Indo (dengan toast penjelasan; penanda tidak dihapus sehingga perlindungan tetap bekerja); (b) bila server itu tetap dilewati, muncul bilah **"Coba server ini"** di bawah pemutar (`scope: 'site'`) yang menetap 20 dtk — tombolnya melepas ingatan situs dan memuat ulang server itu. |
+| Server Sub Indo datang **setelah** server cadangan mulai dimuat | `setServers()` membiarkan server cadangan berjalan; AnimeKu akhirnya tidak pernah diputar. | Peralihan ke server Sub Indo hanya selama pemutaran masih `loading` (belum ada video yang berjalan) — tontonan yang sudah `playing` tidak pernah diputus. |
+
+Yang **tidak** berubah: daftar host & pola iklan, `strictMaxTakeovers: 1`, larangan
+`allow-popups`/`allow-top-navigation*`, tidak ada pelepas sandbox, dan tidak ada retry/bypass untuk
+403/429/challenge.
+
+**Verifikasi.** `npm test` **641 tes lulus** (7 tes baru di
+`server/test/round28-animeku-playable.test.js`, termasuk pemeriksaan bahwa sandbox **tidak**
+mendapat token popup). Uji DOM nyata: dengan penanda AnimeKu 6 jam aktif, halaman memutar
+`https://puterin.biz/e/…` dengan sandbox baru (satu iframe, satu panggilan episode); video yang
+sudah `playing` tetap di server lamanya saat daftar server diperbarui.
+
 ### Perubahan perilaku (25 Okt 2026 — putaran kedua puluh lima: opsi server Animeloverz & baris tombol per bahasa)
 
 Permintaan pengguna: *"untuk Oploverz bisa di upayakan agar tidak bertabrakan kasih tombol opsi saja
