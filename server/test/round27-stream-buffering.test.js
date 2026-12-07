@@ -196,7 +196,7 @@ test('player: embed tanpa progres mendapat bilah "video belum berjalan" (non-blo
     const playerJs = read('js/ui/player.js');
     const watchCss = read('css/watch.css');
     assert.match(playerJs, /const PLAYBACK_HINT_ID = 'playerPlaybackHint';/);
-    assert.match(playerJs, /function mountPlaybackHint\(my, server\) \{/);
+    assert.match(playerJs, /function mountPlaybackHint\(my, server, opts = \{\}\) \{/);
     assert.match(playerJs, /function removePlaybackHint\(\) \{/);
     assert.match(playerJs, /mountPlaybackHint\(my, server\);/, 'dipasang saat pengawas memberi hint');
     // Dibersihkan saat frame dibersihkan (ganti server/episode) — tidak ada bilah tertinggal.
