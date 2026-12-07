@@ -135,6 +135,15 @@
 .anime-card-badge.src-anilist::before,.src-dot--anilist,[data-source="anilist"] .src-dot{background:#3db4f2}
 .anime-card-badge.src-kitsu::before,.src-dot--kitsu,[data-source="kitsu"] .src-dot{background:#f97316}
 .anime-card-badge.src-backend::before,[data-source="backend"] .src-dot{background:var(--primary)}
+/*
+ * Putaran 29: legenda sumber di katalog.html memakai `.src-dot--backend` (titik untuk AnimeKu,
+ * Oploverz, dan Donghua). Kelas itu TIDAK punya aturan apa pun, sehingga titik 7px tampil tanpa
+ * latar — alias tidak terlihat sama sekali. Warna mengikuti `--primary` agar sama dengan titik
+ * sumber backend di kartu; `data-source` tiap tab tetap membedakan warnanya bila diinginkan.
+ */
+.src-dot--backend{background:var(--primary)}
+.search-source-tab[data-source="oploverz"] .src-dot--backend{background:var(--secondary)}
+.search-source-tab[data-source="donghua"] .src-dot--backend{background:var(--accent)}
 .anime-card-badge .ic{font-size:12px}
 /* 22 Okt 2026: kualitas pindah ke kiri bawah poster — pojok kanan atas untuk tombol bookmark */
 .anime-card-quality{position:absolute;bottom:10px;left:10px;padding:3px 8px;background:rgba(0,0,0,.7);border:1px solid var(--accent);border-radius:8px;font-size:10px;color:var(--accent);font-weight:600}

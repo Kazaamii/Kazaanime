@@ -29,7 +29,8 @@ test('bookmark.html: halaman berdiri sendiri dengan grid, pencarian, dan urutan'
     assert.match(pageHtml, /<option value="saved">Terakhir disimpan<\/option>/);
     assert.match(pageHtml, /<option value="title">Judul A–Z<\/option>/);
     assert.match(pageHtml, /<option value="score">Rating tertinggi<\/option>/);
-    assert.match(pageHtml, /<link rel="stylesheet" href="css\/bookmark.css">/);
+    // Putaran 29: stylesheet memakai cache-busting (?v=) karena base/components berubah.
+    assert.match(pageHtml, /<link rel="stylesheet" href="css\/bookmark\.css(\?v=[0-9a-z]+)?">/);
     assert.match(pageHtml, /<script type="module" src="js\/bookmark.js"><\/script>/);
     assert.match(pageHtml, /id="app-navbar"/);
     assert.match(pageHtml, /id="app-footer"/);

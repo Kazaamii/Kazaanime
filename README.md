@@ -1933,6 +1933,27 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
+### Perubahan perilaku (7 Des 2026 — putaran kedua puluh sembilan: audit seluruh halaman)
+
+Permintaan pengguna: *"perbaiki semua bug halaman cek seluruhnya"*. Audit dijalankan dengan
+memuat **HTML asli + modul asli** setiap halaman di jsdom, lalu mengklik alur utamanya dan
+merekam exception; ditambah pencocokan statis selector `#id` ↔ elemen HTML, `var(--token)` ↔
+token yang didefinisikan, dan kelas HTML/JS ↔ aturan CSS.
+
+| Halaman | Cacat | Perbaikan |
+| --- | --- | --- |
+| **Semua halaman** | `var(--text-muted)` dipakai **11×** di 4 file CSS (label filter, placeholder pencarian, catatan katalog, legenda, total bookmark) dan `var(--danger)` 1×, tetapi **tidak pernah didefinisikan**. Properti `color` menjadi tidak sah → warnanya jatuh ke `inherit`, jadi teks yang seharusnya redup tampil seputih judul. | `--text-muted` + `--danger` didefinisikan di `:root` (warna tetap, bukan `color-mix()`) dan diberi tint per tema (6 tema). |
+| **Jelajah (katalog)** | Legenda sumber memakai `.src-dot--backend` untuk AnimeKu/Oploverz/Donghua, tetapi kelas itu **tanpa aturan CSS** → titik 7px tanpa latar, alias tidak terlihat. | `.src-dot--backend{background:var(--primary)}` + warna berbeda per tab (`--secondary` untuk Oploverz, `--accent` untuk Donghua). |
+| **Pencarian** | `renderSearch()` membaca `state.bySource[s].length` tanpa fallback. Mengklik tab sumber **sebelum** pencarian pertama (belum ada `resetSearch()`) melempar `TypeError: Cannot read properties of undefined (reading 'length')` → fungsi berhenti di tengah, hitungan tab & daftar hasil tidak diperbarui. | Fallback `(state.bySource[s] \|\| [])`; jalur pengisian hasil memakai `??=` untuk `bySource`/`sourceSeen` sehingga satu kunci kosong tidak menjatuhkan seluruh daftar. |
+| **Cache** | `css/base.css` & `components.css` dipakai kelima halaman tetapi hanya `watch.html` yang berversi. | Semua tautan CSS kini `?v=20261207b` (naik dari `20261207a`), jadi perbaikan benar-benar sampai ke peramban pengguna. |
+
+**Verifikasi.** `npm test` **651 tes lulus** (9 tes baru di
+`server/test/round29-page-bugs.test.js`). Tes baru dibuktikan dengan **uji mutasi**: setiap bug
+dikembalikan satu per satu → tes gagal (9→7, 9→7, 9→8), lalu hijau lagi setelah dipulihkan.
+Hasil audit DOM: 5/5 halaman boot tanpa error, 5/5 halaman bebas exception saat alur utamanya
+diklik (25 klik), 6/6 mode halaman (`?q=`, `?browse=`, `?genre=`, `?source=`, episode pindah)
+merender kartu, dan 15/15 kasus data rusak (localStorage korup + URL aneh) tetap aman.
+
 ### Perubahan perilaku (7 Des 2026 — putaran kedua puluh delapan: AnimeKu buffering & tidak bisa diputar)
 
 Permintaan pengguna: *"perbaiki animeku buferring trus gk bisa di play harus fixxxx"*.
@@ -1951,7 +1972,7 @@ Yang **tidak** berubah: daftar host & pola iklan, `strictMaxTakeovers: 1`, laran
 `allow-popups`/`allow-top-navigation*`, tidak ada pelepas sandbox, dan tidak ada retry/bypass untuk
 403/429/challenge.
 
-**Verifikasi.** `npm test` **642 tes lulus** (8 tes baru di
+**Verifikasi.** `npm test` **642 tes lulus** pada saat putaran 28 (8 tes baru di
 `server/test/round28-animeku-playable.test.js`, termasuk pemeriksaan bahwa sandbox **tidak**
 mendapat token popup). Uji DOM nyata: dengan penanda AnimeKu 6 jam aktif, halaman memutar
 `https://puterin.biz/e/…` dengan sandbox baru (satu iframe, satu panggilan episode); video yang
