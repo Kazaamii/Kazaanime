@@ -235,11 +235,20 @@ test('latest: di-cache (sumber hanya dipanggil sekali) + stale-if-error', async 
     assert.equal(r.errors[0].kind, 'network');
 });
 
-test('gambar dilindungi hotlink → diganti poster metadata, yang tidak ketemu → null (frontend pakai placeholder)', async () => {
+test('gambar dilindungi hotlink → diganti poster metadata; yang tidak ketemu memakai URL ASLI (bukan null)', async () => {
+    /*
+     * Putaran 30 mengubah perilaku ini dengan sengaja. Dulu judul tanpa poster pengganti
+     * dikirim `image: null`, jadi kartunya kosong sama sekali — padahal URL aslinya ada dan
+     * `browse()`/`search()` memang memakainya. `null` selalu lebih buruk: bila host menolak
+     * hotlink, `data-fallback` di frontend menampilkan placeholder; bila host mengizinkan,
+     * posternya tampil. Yang tetap dilarang: proxy/spoof Referer.
+     */
     const A = stub('animexin', { latest: async () => [anime('animexin', 'a', 'Ada Poster'), anime('animexin', 'b', 'Tanpa Poster')] }, { imagePolicy: 'blocked' });
     const meta = metaStub({ lookupImage: async (t) => (t === 'Ada Poster' ? { image: 'https://media.kitsu.app/p.jpg', banner: null } : null) });
     const r = await reg([A], meta).latest();
-    assert.deepEqual(r.data.map((x) => x.image), ['https://media.kitsu.app/p.jpg', null]);
+    assert.equal(r.data[0].image, 'https://media.kitsu.app/p.jpg', 'poster pengganti dipakai bila ada');
+    assert.match(r.data[1].image, /^https:\/\/animexin\.test\//, 'tanpa poster pengganti → URL asli, bukan null');
+    assert.notEqual(r.data[1].image, r.data[0].image, 'tidak pernah memakai gambar acak/salah judul');
 });
 
 test('gambar: pencarian poster yang lambat dipotong batas waktu (respons tidak menunggu)', async () => {
@@ -248,7 +257,8 @@ test('gambar: pencarian poster yang lambat dipotong batas waktu (respons tidak m
     const t0 = Date.now();
     const r = await reg([A], meta, { enrichBudgetMs: 100 }).latest();
     assert.ok(Date.now() - t0 < 600);
-    assert.equal(r.data[0].image, null);
+    // Respons tidak menunggu; gambar yang belum siap = URL asli (bukan null) — putaran 30.
+    assert.match(r.data[0].image, /^https:\/\/animexin\.test\//);
 });
 
 test('search: gabungan sumber; semua gagal → metadata; hasil kosong (tanpa error) tetap kosong', async () => {
@@ -419,7 +429,8 @@ test('latest: pencarian poster melewati batas waktu → hasil ditandai partial (
     const slow = metaStub({ lookupImage: (title) => new Promise((r) => setTimeout(() => r(title === 'A' ? { image: 'https://x.test/a.jpg' } : null), title === 'A' ? 5 : 400)) });
     const res = await reg([A], slow, { enrichBudgetMs: 100 }).latest();
     assert.equal(res.partial, true);
-    assert.deepEqual(res.data.map((x) => x.image), ['https://x.test/a.jpg', null]);
+    assert.equal(res.data[0].image, 'https://x.test/a.jpg', 'poster yang sempat ditemukan dipakai');
+    assert.match(res.data[1].image, /^https:\/\/animexin\.test\//, 'sisanya URL asli (bukan null)');
     const fast = await reg([A], metaStub({ lookupImage: async () => ({ image: 'https://x.test/z.jpg' }) }), { enrichBudgetMs: 500 }).latest();
     assert.equal(fast.partial, false);
 });

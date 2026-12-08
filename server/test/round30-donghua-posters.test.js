@@ -19,9 +19,15 @@
  *     the Heavens]") yang tidak punya padanan persis di Kitsu/Bangumi/MangaBaka. AniList punya
  *     katalognya dan host gambarnya (s4.anilist.co) dipakai lintas situs.
  *
- * Yang TIDAK diubah: `imagePolicy: 'blocked'` untuk AnimeXin (hotlink tetap dihormati — tidak
- * ada proxy/spoof Referer), aturan pencocokan poster tetap "judul harus persis sama", dan
- * `out.partial` tetap dilaporkan (route memakai cache CDN pendek).
+ *  4. **Gambar asli dibuang lebih dulu.** `withSafeImages` men-null-kan SEMUA gambar AnimeXin
+ *     sebelum mencari pengganti, padahal `browse()`/`search()` selalu memakai gambar asli —
+ *     kebijakan `blocked` tidak pernah konsisten. `null` selalu lebih buruk: kalau host menolak
+ *     hotlink, `data-fallback` menampilkan placeholder; kalau mengizinkan, posternya tampil.
+ *     Sekarang gambar asli dipertahankan dan hanya DITIMPA bila poster pengganti ditemukan.
+ *
+ * Yang TIDAK diubah: `imagePolicy: 'blocked'` tetap tercatat untuk AnimeXin, tanpa proxy/spoof
+ * Referer, aturan pencocokan poster tetap "judul harus persis sama", dan `out.partial` tetap
+ * dilaporkan (route memakai cache CDN pendek).
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -65,6 +71,11 @@ test('round30: AnimeXin tetap memblokir hotlink (tidak ada proxy/spoof Referer)'
     for (const bad of [/proxyImage/i, /Referer:\s*['"]https:\/\/animexin/i]) {
         assert.doesNotMatch(src, bad, `tidak boleh ada bypass hotlink: ${bad}`);
     }
+    // Putaran 30: URL asli TIDAK dikosongkan lagi (null = kartu kosong). Bila host menolak
+    // hotlink, frontend menampilkan placeholder lewat data-fallback.
+    const agg = read('server/sources/index.js');
+    assert.doesNotMatch(agg, /for \(const it of targets\) it\.image = null;/, 'gambar asli tidak boleh dibuang');
+    assert.match(agg, /if \(!enrichImages \|\| !metadata\?\.lookupImage\) return out;/, 'tetap tidak ada proxy gambar');
 });
 
 /* ------------------------------------------------------------------ */
@@ -195,20 +206,27 @@ test('round30: pekerjaan yang melewati anggaran tetap berjalan (cache terisi, ha
 
     const res = await registry.latest();
     assert.equal(res.partial, true, 'melewati anggaran → partial (cache CDN pendek)');
-    assert.equal(res.data[0].image, null, 'respons pertama tetap cepat: gambarnya belum siap');
+    // Putaran 30: gambar yang belum siap = URL ASLI (bukan null), jadi kartu tidak kosong.
+    assert.match(res.data[0].image, /^https:\/\/animexin\.test\//, 'respons pertama tetap cepat: poster belum siap → URL asli');
 
     // Beri waktu pekerjaan latar menyelesaikan cache-nya.
     await new Promise((r) => setTimeout(r, 250));
     assert.equal(resolved, 1, 'pekerjaan latar TIDAK dibuang setelah anggaran habis');
 });
 
-test('round30: judul tanpa poster tetap null (placeholder), bukan gambar acak', async () => {
+test('round30: judul tanpa poster pengganti memakai URL asli, bukan gambar acak', async () => {
+    /*
+     * Inti keluhan "hanya sebagian yang muncul" adalah kartu yang BENAR-BENAR kosong. `null`
+     * selalu lebih buruk daripada URL asli: bila host menolak hotlink, frontend menampilkan
+     * placeholder lewat data-fallback; bila host mengizinkan, poster tampil. Yang tidak boleh
+     * adalah memakai gambar judul LAIN.
+     */
     const items = [animeItem('Tidak Ada Dimana Pun', 'x')];
     const A = stubSource('animexin', items);
     const metadata = { cachedImage: () => null, lookupImage: async () => null };
     const registry = createRegistry({ adapters: [A], metadata, cache: new TtlCache(), ttl: TTL, enrichImages: true, enrichBudgetMs: 500 });
     const res = await registry.latest();
-    assert.equal(res.data[0].image, null);
+    assert.equal(res.data[0].image, 'https://animexin.test/raw/x.jpg', 'URL asli dipertahankan');
     assert.notEqual(res.partial, true, 'judul tanpa poster bukan alasan menandai partial');
 });
 
