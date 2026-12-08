@@ -445,8 +445,12 @@ export function createMetadata({ network, createClient, cache, config = METADATA
              *   tidak pasti       → metadataMissTtlMs / 12 (30 menit), supaya poster yang tertahan
              *                       rate limit AniList tidak hilang berjam-jam
              */
-            const missTtl = (v) => (v === UNCERTAIN_MISS ? Math.max(60000, Math.round(CACHE.metadataMissTtlMs / 12)) : CACHE.metadataMissTtlMs);
-            const r = await cache.wrap(key, { ttl: (v) => (v ? missTtl(v) : CACHE.metadataMissTtlMs) }, async () => {
+            const ttlFor = (v) => {
+                if (v && v !== UNCERTAIN_MISS) return CACHE.metadataTtlMs; // poster ditemukan
+                if (v === UNCERTAIN_MISS) return Math.max(60000, Math.round(CACHE.metadataMissTtlMs / 12));
+                return CACHE.metadataMissTtlMs; // tidak ada, dan itu pasti
+            };
+            const r = await cache.wrap(key, { ttl: ttlFor }, async () => {
                 const { main, alt } = bracketParts(t);
                 const base = stripSeason(main);
                 /*
