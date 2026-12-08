@@ -249,7 +249,15 @@ export function createMetadata({ network, createClient, cache, config = METADATA
          * pertama yang dijalankan, jadi menaruh semua judul lengkap di depan akan membuat
          * "Swallowed Star" (tanpa "Season 5") tidak pernah dicari saat ada judul alternatif.
          */
-        for (const t of titles) {
+        /*
+         * Judul ber-kurung (`"[Martial Universe] Wu Dong Qian Kun Season 7"`) dicari PALING AKHIR.
+         * Bentuk itu hampir tidak pernah cocok di katalog mana pun; yang berguna adalah isi
+         * utamanya (`"Wu Dong Qian Kun"`). Karena hanya dua kueri pertama yang dijalankan,
+         * menaruh bentuk ber-kurung di depan membuat judul aslinya tidak pernah dicari.
+         */
+        const hasBracket = (t) => /[[(]/.test(String(t || ''));
+        const ordered = [...titles].sort((a, b) => Number(hasBracket(a)) - Number(hasBracket(b)));
+        for (const t of ordered) {
             addQuery(t);
             addQuery(stripSeason(t));
         }
@@ -427,8 +435,21 @@ export function createMetadata({ network, createClient, cache, config = METADATA
             const r = await cache.wrap(key, { ttl: (v) => (v ? CACHE.metadataTtlMs : CACHE.metadataMissTtlMs) }, async () => {
                 const { main, alt } = bracketParts(t);
                 const base = stripSeason(main);
-                const fullKeys = new Set([t, main, alt].filter(Boolean).map(titleKey));
-                const baseKeys = new Set([base, stripSeason(alt)].filter(Boolean).map(titleKey));
+                /*
+                 * Putaran 31 — kurung di DEPAN judul.
+                 *
+                 * `bracketParts` hanya mengenali kurung di akhir (`"Judul [Alt]"`), sehingga
+                 * `"[Martial Universe] Wu Dong Qian Kun Season 7"` tidak pernah dipecah: yang
+                 * dicari hanya bentuk ber-kurung itu (yang tidak ada di katalog mana pun).
+                 * Isi kurung di depan dibuang agar judul aslinya ikut dicari; judul alternatif
+                 * di dalamnya tetap dipakai sebagai kunci pencocokan.
+                 */
+                const leadBracket = /^\s*[[(]([^\])]+)[\])]\s*(.+)$/.exec(t);
+                const core = leadBracket ? cleanText(leadBracket[2]) : '';
+                const coreAlt = leadBracket ? cleanText(leadBracket[1]) : '';
+                const coreBase = stripSeason(core);
+                const fullKeys = new Set([t, main, alt, core, coreAlt].filter(Boolean).map(titleKey));
+                const baseKeys = new Set([base, stripSeason(alt), coreBase].filter(Boolean).map(titleKey));
                 const toHit = (a) => (a?.image ? { image: a.image, banner: a.banner, provider: 'kitsu' } : null);
                 let failure = null;
                 /**
@@ -486,7 +507,7 @@ export function createMetadata({ network, createClient, cache, config = METADATA
                      * rate limit dan memperlambat beranda. Cukup catat kegagalan sumber utama.
                      */
                     const img = await quiet(
-                        () => anilistPoster([t, main, alt, native].filter(Boolean), fullKeys, baseKeys, ctx),
+                        () => anilistPoster([t, main, alt, native, core].filter(Boolean), fullKeys, baseKeys, ctx),
                         { get: () => null, set: () => {} }, // kegagalan di sini sengaja diabaikan
                     );
                     if (img) return { image: img, banner: null, provider: 'anilist' };
