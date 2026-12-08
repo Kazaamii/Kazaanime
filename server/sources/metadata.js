@@ -228,11 +228,30 @@ export function createMetadata({ network, createClient, cache, config = METADATA
      * placeholder.
      */
     async function anilistPoster(titles, keys, baseKeys, ctx) {
-        // Kueri terpanjang dulu: judul lengkap lebih tepat daripada potongan tanpa season.
+        /*
+         * Putaran 31 — *"masih blank beberapa"*.
+         *
+         * Dulu hanya judul yang dikirim yang di-query. Untuk "Swallowed Star Season 5" itu
+         * berarti SATU kueri, dan AniList tidak punya entri berjudul persis begitu; entri yang
+         * ada bernama "Swallowed Star". `baseKeys` sudah dipakai untuk MENCOCOKKAN hasil, tetapi
+         * bentuk tanpa penanda season tidak pernah ikut di-QUERY — jadi hasil yang seharusnya
+         * cocok pun tak pernah muncul. Sekarang bentuk lengkap dicoba lebih dulu (paling tepat),
+         * lalu bentuk tanpa season sebagai kueri kedua.
+         */
         const queries = [];
-        for (const t of titles) {
-            const q = cleanText(t).slice(0, 80);
+        const addQuery = (value) => {
+            const q = cleanText(value).slice(0, 80);
             if (q && !queries.includes(q)) queries.push(q);
+        };
+        /*
+         * Urutan kueri: judul lengkap, lalu bentuk tanpa penanda season dari judul yang SAMA,
+         * baru judul berikutnya (alternatif / native). Pasangan ini penting: hanya dua kueri
+         * pertama yang dijalankan, jadi menaruh semua judul lengkap di depan akan membuat
+         * "Swallowed Star" (tanpa "Season 5") tidak pernah dicari saat ada judul alternatif.
+         */
+        for (const t of titles) {
+            addQuery(t);
+            addQuery(stripSeason(t));
         }
         for (const q of queries.slice(0, 2)) {
             const data = await anilistQuery(ANILIST_PAGE_QUERY, { search: q, page: 1, perPage: 10, sort: ['SEARCH_MATCH'] }, ctx);

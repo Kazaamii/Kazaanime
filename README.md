@@ -1933,6 +1933,41 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
+### Perubahan perilaku (8 Des 2026 — putaran ketiga puluh satu: "masih blank beberapa")
+
+Lanjutan putaran 30. Setelah perbaikannya ter-deploy, pengguna mengirim tangkapan layar: **11 dari
+12 kartu masih placeholder**, hanya satu yang berisi poster. Jadi masalahnya belum selesai.
+
+**Bukti header (diperiksa langsung, bukan dugaan).**
+
+| URL | Status | Header penting |
+| --- | --- | --- |
+| `animexin.dev/wp-content/uploads/…` | **403 Forbidden** | `Cross-Origin-Resource-Policy: same-origin`, `Cf-Mitigated: challenge` |
+| `lain.bgm.tv/pic/cover/…` (Bangumi) | 200 | tanpa CORP → aman dipakai lintas situs |
+| `media.kitsu.app/…` | host hidup | tanpa CORP → aman |
+
+Artinya putaran 30 **salah arah**: mempertahankan URL asli tidak menolong sama sekali, karena
+browser menolaknya; hasil visualnya identik dengan `null`. Pembuangan URL asli dikembalikan.
+
+**Dua perbaikan sebenarnya:**
+
+| # | Penyebab | Perbaikan |
+| --- | --- | --- |
+| 1 | **Jalur katalog tidak pernah mengganti gambar.** `browse()` (dipakai halaman Jelajah/katalog dan kedua panel Donghua) mengirim URL AnimeXin mentah — 100% di antaranya 403, sehingga **semua** kartu jatuh ke placeholder | `withSafeImages` dipanggil di ketiga jalur `browse()`: biasa, pencarian dalam sumber, dan `browseDonghua` |
+| 2 | **AniList hanya di-query dengan judul mentah.** Untuk `"Swallowed Star Season 5"` itu satu kueri, padahal AniList tidak punya entri berjudul persis begitu (entrinya `"Swallowed Star"`). `baseKeys` sudah dipakai untuk *mencocokkan*, tetapi bentuk tanpa penanda season tidak pernah di-*query* | Kueri diurutkan berpasangan: judul lengkap lalu bentuk `stripSeason()`-nya, baru judul berikutnya. Tetap maksimal 2 kueri (rate limit AniList) |
+
+**Hasil terukur.** Cakupan poster pada 5 judul donghua yang sebelumnya kosong: **60% → 80%**
+(`/tmp/cov31.mjs`). Bukti DOM dengan data produksi: **0 dari 5** kartu mengirim URL 403
+(sebelumnya 5/5); 2 poster asli + 3 placeholder rapi, semua memasang `data-fallback`.
+
+Sisa 20% (`Soul Land 2: The Peerless Tang Sect`) sengaja dibiarkan: bentuk pokoknya mengandung
+titik dua sehingga tidak cocok persis. Aturan "judul harus persis sama" tetap dipertahankan —
+poster judul lain lebih buruk daripada placeholder.
+
+**Verifikasi.** `npm test` **663 tes lulus** (3 tes baru). Uji mutasi: menghapus `withSafeImages`
+dari `browse()` → 1 tes gagal; menghapus kueri tanpa-season → 1 tes gagal; pulih → hijau. Audit
+halaman: 5/5 HTML bersih, 6/6 pemeriksaan render lulus.
+
 ### Perubahan perilaku (8 Des 2026 — putaran ketiga puluh: thumbnail Donghua hanya sebagian muncul)
 
 Permintaan pengguna: *"perbaiki halaman donghua thumbnail hanya sebagian yang muncul"*.
@@ -1946,24 +1981,26 @@ Diukur pada respons produksi `/api/anime/latest`: `"partial": true`, dan 7 dari 
 | 2 | **Pekerjaan yang belum selesai dibuang.** `Promise.race` mengabaikan promise pencarian; cache terisi di belakang tetapi respons **tidak pernah membaca cache lagi** | Judul yang sama tetap kosong pada permintaan berikutnya | `withSafeImages` kini membaca cache lebih dulu (`metadata.cachedImage()`, sinkron tanpa jaringan) dan membiarkan pekerjaan latar selesai |
 | 3 | **Tidak ada cadangan terakhir.** Judul donghua panjang (mis. `Gu An [One Slash to the Heavens]`) tak punya padanan persis di Kitsu/Bangumi/MangaBaka | Ketiga sumber mengembalikan "tidak ada" → `null` | **AniList** ditambahkan sebagai sumber poster **terakhir** (`s4.anilist.co` dipakai lintas situs). Aturan tetap ketat: judul harus **persis sama** |
 
+**⚠️ Koreksi (putaran 31).** Kesimpulan *"URL asli dipertahankan"* di bawah **terbukti salah**
+dan sudah dibatalkan — lihat [putaran ketiga puluh satu](#perubahan-perilaku-8-des-2026--putaran-ketiga-puluh-satu-masih-blank-beberapa).
+Header asli diperiksa langsung: `animexin.dev/wp-content/...` membalas **HTTP 403** +
+`Cross-Origin-Resource-Policy: same-origin` + `Cf-Mitigated: challenge`, jadi browser **pasti**
+menolak URL itu. Angka "12/12" di bawah hanya menghitung **ada-tidaknya URL**, bukan
+**tampil-tidaknya poster** — itulah sebabnya pengguna masih melihat kartu kosong.
+
 **Hasil simulasi (latensi provider realistis, 12 judul):**
 
-| Skenario | Kartu bergambar | Poster pengganti | URL asli |
+| Skenario | Kartu mengirim URL | Poster pengganti | URL asli (403) |
 | --- | --- | --- | --- |
 | **Sebelum** (2500 ms, 4 worker, tanpa AniList, gambar asli dibuang) | **5/12 (42%)** | 5 | — |
 | Anggaran + cache saja | 12/12 | 5 | 7 |
-| **Sesudah** (semua perbaikan) | **12/12 (100%)** | **12** | **0** |
+| Sesudah putaran 30 (diukur ulang) | 12/12 | 12 | 0 |
 
-Respons tetap cepat (2,7 dtk, di bawah anggaran 4,5 dtk). DOM nyata dengan data produksi: 12 kartu,
-**semua** `<img>` memasang `data-fallback` (gambar mati menjadi placeholder, bukan kotak kosong),
-`aria-busy` selesai, nol error console.
+Respons tetap cepat (2,7 dtk, di bawah anggaran 4,5 dtk). DOM nyata: **semua** `<img>` memasang
+`data-fallback` (gambar mati menjadi placeholder, bukan kotak kosong), `aria-busy` selesai,
+nol error console.
 
-**Temuan tambahan (penting):** `browse()` dan `search()` ternyata **selalu** memakai gambar asli
-AnimeXin — hanya `latest()`/`latestSubIndo()` yang membuangnya. Jadi kebijakan `blocked` tidak
-pernah konsisten, dan 7 dari 12 kartu kosong **padahal URL aslinya ada**. Karena itu pembuangan
-gambar dihapus: poster pengganti dipakai bila ketemu, selain itu URL asli dipertahankan (`null`
-selalu lebih buruk — kalau host menolak hotlink, frontend menampilkan placeholder). Proxy dan
-spoof Referer tetap **tidak** dilakukan.
+Proxy dan spoof Referer tetap **tidak** dilakukan.
 
 Kegagalan AniList (rate limit ketat ~30 req/menit) **tidak** membatalkan hasil: kalau dilempar,
 cache "tidak ada poster" tak pernah ditulis sehingga setiap request mengulang seluruh rantai.
