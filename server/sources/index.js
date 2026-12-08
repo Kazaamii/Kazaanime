@@ -236,7 +236,20 @@ export function createRegistry({
         const out = items.map((it) => ({ ...it }));
         const targets = out.filter((it) => byId.get(it.source)?.policy?.imagePolicy === 'blocked');
         if (!targets.length) return out;
-        for (const it of targets) it.image = null;
+        /*
+         * Putaran 30 — JANGAN langsung mengosongkan gambar.
+         *
+         * Dulu semua gambar sumber `blocked` di-null-kan lebih dulu, lalu diisi poster pengganti.
+         * Bila pencarian poster tidak menemukan apa pun (judul donghua panjang sering tidak punya
+         * padanan persis), kartu berakhir tanpa gambar sama sekali — padahal URL aslinya ADA.
+         * `null` selalu lebih buruk daripada URL asli: kalau host hanya menolak hotlink,
+         * `data-fallback` di frontend menampilkan placeholder; kalau host ternyata mengizinkan,
+         * posternya tampil normal. Yang benar-benar dilarang adalah mem-PROXY atau memalsukan
+         * Referer — itu tetap tidak dilakukan.
+         *
+         * Catatan konsistensi: `browse()` dan `search()` selalu memakai gambar asli (tidak lewat
+         * fungsi ini), jadi mengganti `null` dengan URL asli justru menyamakan perilaku.
+         */
         if (!enrichImages || !metadata?.lookupImage) return out;
 
         // 1) Poster yang sudah ada di cache → pakai segera (tanpa jaringan, tanpa anggaran).

@@ -1946,10 +1946,24 @@ Diukur pada respons produksi `/api/anime/latest`: `"partial": true`, dan 7 dari 
 | 2 | **Pekerjaan yang belum selesai dibuang.** `Promise.race` mengabaikan promise pencarian; cache terisi di belakang tetapi respons **tidak pernah membaca cache lagi** | Judul yang sama tetap kosong pada permintaan berikutnya | `withSafeImages` kini membaca cache lebih dulu (`metadata.cachedImage()`, sinkron tanpa jaringan) dan membiarkan pekerjaan latar selesai |
 | 3 | **Tidak ada cadangan terakhir.** Judul donghua panjang (mis. `Gu An [One Slash to the Heavens]`) tak punya padanan persis di Kitsu/Bangumi/MangaBaka | Ketiga sumber mengembalikan "tidak ada" → `null` | **AniList** ditambahkan sebagai sumber poster **terakhir** (`s4.anilist.co` dipakai lintas situs). Aturan tetap ketat: judul harus **persis sama** |
 
-**Hasil simulasi: 5/12 (42%) → 12/12 (100%)** poster terisi, respons tetap cepat (2,7 dtk, di bawah
-anggaran 4,5 dtk). DOM nyata dengan data produksi: 12 kartu, 8 poster asli + 4 placeholder, **semua**
-`<img>` memasang `data-fallback` (gambar mati menjadi placeholder, bukan kotak kosong), `aria-busy`
-selesai, nol error console.
+**Hasil simulasi (latensi provider realistis, 12 judul):**
+
+| Skenario | Kartu bergambar | Poster pengganti | URL asli |
+| --- | --- | --- | --- |
+| **Sebelum** (2500 ms, 4 worker, tanpa AniList, gambar asli dibuang) | **5/12 (42%)** | 5 | — |
+| Anggaran + cache saja | 12/12 | 5 | 7 |
+| **Sesudah** (semua perbaikan) | **12/12 (100%)** | **12** | **0** |
+
+Respons tetap cepat (2,7 dtk, di bawah anggaran 4,5 dtk). DOM nyata dengan data produksi: 12 kartu,
+**semua** `<img>` memasang `data-fallback` (gambar mati menjadi placeholder, bukan kotak kosong),
+`aria-busy` selesai, nol error console.
+
+**Temuan tambahan (penting):** `browse()` dan `search()` ternyata **selalu** memakai gambar asli
+AnimeXin — hanya `latest()`/`latestSubIndo()` yang membuangnya. Jadi kebijakan `blocked` tidak
+pernah konsisten, dan 7 dari 12 kartu kosong **padahal URL aslinya ada**. Karena itu pembuangan
+gambar dihapus: poster pengganti dipakai bila ketemu, selain itu URL asli dipertahankan (`null`
+selalu lebih buruk — kalau host menolak hotlink, frontend menampilkan placeholder). Proxy dan
+spoof Referer tetap **tidak** dilakukan.
 
 Kegagalan AniList (rate limit ketat ~30 req/menit) **tidak** membatalkan hasil: kalau dilempar,
 cache "tidak ada poster" tak pernah ditulis sehingga setiap request mengulang seluruh rantai.
