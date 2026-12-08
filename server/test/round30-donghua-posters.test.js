@@ -374,3 +374,49 @@ test('round31: judul ber-kurung dicari paling akhir supaya judul aslinya tetap d
     assert.ok(queries.some((q) => q === 'Wu Dong Qian Kun'), `judul asli harus ikut di-query (dapat: ${queries.join(' | ')})`);
     assert.ok(queries.length <= 2, 'tetap maksimal 2 kueri (rate limit AniList)');
 });
+
+test('round31: "tidak ada poster" karena AniList gagal TIDAK disimpan 6 jam', async () => {
+    /*
+     * Gejala yang terlihat di produksi: `Swallowed Star Season 5` sempat punya poster AniList,
+     * lalu `null` lagi. Penyebabnya cache "tidak ada poster" ber-TTL 6 jam yang ditulis ketika
+     * AniList kena rate limit — padahal posternya ADA. Kegagalan cadangan terakhir sekarang
+     * ditandai "belum pasti" dan disimpan dengan TTL pendek (30 menit), sehingga poster bisa
+     * muncul lagi tanpa menunggu berjam-jam.
+     *
+     * Dibuktikan lewat perilaku: setelah AniList pulih, pencarian ulang HARUS menemukan poster.
+     */
+    let anilistDown = true;
+    const createClient = (_net, opts) => ({
+        async json(url, o = {}) {
+            if (opts.source === 'kitsu') return { data: [] };
+            if (opts.source === 'bangumi') return { list: [] };
+            if (opts.source === 'mangabaka') return { data: [] };
+            if (opts.source === 'anilist') {
+                if (anilistDown) throw new SourceError('rate limit', { kind: 'rate_limited', source: 'anilist' });
+                const q = JSON.parse(o.body).variables.search;
+                if (q === 'Swallowed Star') {
+                    return { data: { Page: { media: [
+                        { id: 113415, title: { romaji: 'Swallowed Star' }, coverImage: { extraLarge: 'https://s4.anilist.co/swallowed.jpg' } },
+                    ] } } };
+                }
+                return { data: { Page: { media: [] } } };
+            }
+            throw new Error('tak dikenal');
+        },
+    });
+    const cache = new TtlCache();
+    const m = createMetadata({ network: {}, createClient, cache });
+
+    // 1) AniList mati → tidak ada poster, dan hasilnya tidak pasti.
+    assert.equal(await m.lookupImage('Swallowed Star Season 5'), null);
+    const entry = cache.map.get(`meta:img:${'swallowedstarseason5'}`);
+    assert.ok(entry, 'hasil "tidak ada" tetap disimpan supaya tidak mengulang rantai tiap request');
+    const ttlMs = entry.expires - entry.storedAt;
+    assert.ok(ttlMs <= 2 * 3600 * 1000, `TTL tidak pasti harus pendek, bukan 6 jam (dapat ${Math.round(ttlMs / 60000)} menit)`);
+
+    // 2) AniList pulih. Dengan TTL pendek, setelah kedaluwarsa poster ditemukan lagi.
+    anilistDown = false;
+    entry.expires = Date.now() - 1; // simulasikan 30 menit berlalu
+    const hit = await m.lookupImage('Swallowed Star Season 5');
+    assert.equal(hit?.image, 'https://s4.anilist.co/swallowed.jpg', 'poster ditemukan lagi setelah TTL pendek habis');
+});
