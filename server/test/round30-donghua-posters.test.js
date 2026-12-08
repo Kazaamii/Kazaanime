@@ -347,3 +347,30 @@ test('round31: katalog donghua per sumber juga memakai poster aman', async () =>
     assert.doesNotMatch(String(res.data.items[0].image || ''), /animexin\.test\/raw/);
     assert.equal(res.data.items[0].image, 'https://lain.bgm.tv/pic/cover/l/x.jpg');
 });
+
+test('round31: judul ber-kurung dicari paling akhir supaya judul aslinya tetap di-query', async () => {
+    /*
+     * `"[Martial Universe] Wu Dong Qian Kun Season 7"` hampir tidak pernah cocok di katalog;
+     * yang cocok adalah `"Wu Dong Qian Kun"`. Karena hanya DUA kueri pertama yang dijalankan,
+     * bentuk ber-kurung tidak boleh menghabiskan jatah itu.
+     */
+    const queries = [];
+    const createClient = (_net, opts) => ({
+        async json(url, o = {}) {
+            if (opts.source === 'kitsu') return { data: [] };
+            if (opts.source === 'bangumi') return { list: [] };
+            if (opts.source === 'mangabaka') return { data: [] };
+            if (opts.source === 'anilist') {
+                const q = JSON.parse(o.body).variables.search;
+                queries.push(q);
+                return { data: { Page: { media: [] } } };
+            }
+            throw new Error('tak dikenal');
+        },
+    });
+    const m = createMetadata({ network: {}, createClient, cache: new TtlCache() });
+    await m.lookupImage('[Martial Universe] Wu Dong Qian Kun Season 7');
+    assert.ok(!queries[0].startsWith('['), `kueri pertama bukan bentuk ber-kurung (dapat: ${queries[0]})`);
+    assert.ok(queries.some((q) => q === 'Wu Dong Qian Kun'), `judul asli harus ikut di-query (dapat: ${queries.join(' | ')})`);
+    assert.ok(queries.length <= 2, 'tetap maksimal 2 kueri (rate limit AniList)');
+});
