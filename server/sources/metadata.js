@@ -210,6 +210,43 @@ export function createMetadata({ network, createClient, cache, config = METADATA
         return /^https?:\/\/lain\.bgm\.tv\//.test(img) ? img.replace(/^http:\/\//, 'https://') : null;
     }
 
+    /**
+     * Poster AniList — sumber CADANGAN TERAKHIR untuk donghua (putaran 30, 8 Des 2026).
+     *
+     * Keluhan pengguna: *"perbaiki halaman donghua thumbnail hanya sebagian yang muncul"*. Baris
+     * Donghua di beranda berasal dari AnimeXin, yang gambarnya diblokir hotlink
+     * (`imagePolicy: 'blocked'`) sehingga poster harus diganti dari Kitsu → Bangumi → MangaBaka.
+     * Judul donghua panjang (mis. "Gu An [One Slash to the Heavens]", "Dao of the Bizarre
+     * Immortal") sering tidak punya padanan PERSIS di ketiganya, jadi hasilnya `null` dan kartu
+     * memakai placeholder. AniList punya katalog donghua yang jauh lebih lengkap dan host
+     * gambarnya (`s4.anilist.co`) memang dipakai lintas situs (tidak seperti upload AnimeXin),
+     * jadi aman dipakai sebagai gambar kartu.
+     *
+     * Aturan pencocokan tetap KETAT seperti sumber poster lain: judul harus sama persis setelah
+     * dinormalkan (termasuk bentuk tanpa penanda season, dan judul alternatif dalam tanda
+     * kurung). Tidak ada tebakan "hasil teratas" — poster salah judul lebih buruk daripada
+     * placeholder.
+     */
+    async function anilistPoster(titles, keys, baseKeys, ctx) {
+        // Kueri terpanjang dulu: judul lengkap lebih tepat daripada potongan tanpa season.
+        const queries = [];
+        for (const t of titles) {
+            const q = cleanText(t).slice(0, 80);
+            if (q && !queries.includes(q)) queries.push(q);
+        }
+        for (const q of queries.slice(0, 2)) {
+            const data = await anilistQuery(ANILIST_PAGE_QUERY, { search: q, page: 1, perPage: 10, sort: ['SEARCH_MATCH'] }, ctx);
+            const media = (data?.Page?.media || []);
+            const exact = media.find((m) => {
+                const names = [m?.title?.english, m?.title?.romaji, m?.title?.native].filter(Boolean);
+                return names.some((n) => keys.has(titleKey(n)) || baseKeys.has(titleKey(n)));
+            });
+            const img = exact?.coverImage?.extraLarge || exact?.coverImage?.large || '';
+            if (/^https:\/\/s4\.anilist\.co\//.test(img)) return img;
+        }
+        return null;
+    }
+
     /** Cover MangaBaka (manhua/novel sumber adaptasi) — hanya bila salah satu judul cocok persis. */
     async function mangabakaPoster(titles, ctx) {
         const keys = new Set(titles.map((t) => cjkKey(t)).filter((k) => k.length >= 2));
@@ -343,6 +380,27 @@ export function createMetadata({ network, createClient, cache, config = METADATA
          * @param {{resolveNative?: () => Promise<string|null>}} [opts]  dipanggil hanya bila Kitsu tidak menemukan
          * @returns {Promise<{image: string|null, banner: string|null, provider?: string}|null>}
          */
+        /**
+         * Poster yang SUDAH ada di cache — pembacaan sinkron, tanpa jaringan (putaran 30).
+         *
+         * `withSafeImages` memakai ini lebih dulu supaya judul yang posternya pernah ditemukan
+         * langsung tampil, tanpa ikut memakan anggaran waktu enrichment. Nilai `null` (sudah
+         * dicari & memang tidak ada) sengaja TIDAK dibedakan di sini: pemanggil tetap boleh
+         * mencoba lagi lewat lookupImage yang menghormati TTL "tidak ketemu".
+         * @param {string} title
+         * @returns {{image: string, banner: string|null}|null}
+         */
+        cachedImage(title) {
+            const t = cleanText(title);
+            if (!t) return null;
+            try {
+                const hit = cache.get(`meta:img:${titleKey(t)}`);
+                return hit?.image ? hit : null;
+            } catch {
+                return null;
+            }
+        },
+
         async lookupImage(title, ctx = {}, { resolveNative } = {}) {
             const t = cleanText(title);
             if (!t) return null;
@@ -354,12 +412,20 @@ export function createMetadata({ network, createClient, cache, config = METADATA
                 const baseKeys = new Set([base, stripSeason(alt)].filter(Boolean).map(titleKey));
                 const toHit = (a) => (a?.image ? { image: a.image, banner: a.banner, provider: 'kitsu' } : null);
                 let failure = null;
-                const quiet = async (fn) => {
+                /**
+                 * `quiet` menelan kegagalan satu sumber lalu lanjut ke sumber berikutnya.
+                 * Putaran 30: penampung kegagalannya bisa dipisah (`sink`). Kegagalan sumber
+                 * UTAMA berarti "poster mungkin ada, kita cuma gagal mencarinya" → jangan cache
+                 * `null`. Kegagalan CADANGAN TERAKHIR (AniList) tidak boleh membatalkan hasil,
+                 * karena AniList memang ketat rate limit; kalau dilempar, cache `null` tak pernah
+                 * ditulis dan setiap request mengulang seluruh rantai.
+                 */
+                const quiet = async (fn, sink = { get: () => failure, set: (err) => { failure ||= err; } }) => {
                     try {
                         return await fn();
                     } catch (err) {
                         if (isAbort(err)) throw err;
-                        failure ||= err; // satu sumber poster gagal → coba sumber berikutnya
+                        sink.set(err); // satu sumber poster gagal → coba sumber berikutnya
                         return null;
                     }
                 };
@@ -384,7 +450,32 @@ export function createMetadata({ network, createClient, cache, config = METADATA
                     const img = await quiet(() => mangabakaPoster([native, main, alt].filter(Boolean), ctx));
                     if (img) return { image: img, banner: null, provider: 'mangabaka' };
                 }
-                // Ada sumber yang GAGAL (bukan sekadar tidak ketemu) → jangan cache "tidak ada poster" 6 jam
+                /*
+                 * Putaran 30: AniList sebagai cadangan TERAKHIR. Tanpa ini judul donghua yang
+                 * tidak punya padanan persis di Kitsu/Bangumi/MangaBaka berakhir `null`
+                 * (placeholder) — persis keluhan "thumbnail hanya sebagian yang muncul".
+                 * Ditaruh paling akhir karena Kitsu/Bangumi memberi gambar yang lebih spesifik
+                 * (poster seri/situs) dan lebih murah; AniList hanya menutup sisa yang kosong.
+                 */
+                if (posterSources.has('anilist')) {
+                    /*
+                     * Putaran 30: kegagalan di sini TIDAK boleh membatalkan hasil "tidak ada
+                     * poster". AniList membatasi ketat (~30 req/menit) dan berperan sebagai
+                     * cadangan terakhir; kalau kegagalannya dilempar, cache `null` tidak pernah
+                     * ditulis, sehingga SETIAP permintaan berikutnya mengulang seluruh rantai
+                     * (Kitsu + Bangumi + MangaBaka + AniList) untuk judul yang sama — memperparah
+                     * rate limit dan memperlambat beranda. Cukup catat kegagalan sumber utama.
+                     */
+                    const img = await quiet(
+                        () => anilistPoster([t, main, alt, native].filter(Boolean), fullKeys, baseKeys, ctx),
+                        { get: () => null, set: () => {} }, // kegagalan di sini sengaja diabaikan
+                    );
+                    if (img) return { image: img, banner: null, provider: 'anilist' };
+                }
+                /*
+                 * Ada sumber UTAMA yang gagal (bukan sekadar tidak ketemu) → jangan cache
+                 * "tidak ada poster" 6 jam, supaya percobaan berikutnya masih bisa menemukannya.
+                 */
                 if (failure) throw failure;
                 return null;
             });
