@@ -237,19 +237,18 @@ export function createRegistry({
         const targets = out.filter((it) => byId.get(it.source)?.policy?.imagePolicy === 'blocked');
         if (!targets.length) return out;
         /*
-         * Putaran 30 — JANGAN langsung mengosongkan gambar.
+         * Putaran 31 — URL asli sumber `blocked` HARUS dibuang, bukan dipertahankan.
          *
-         * Dulu semua gambar sumber `blocked` di-null-kan lebih dulu, lalu diisi poster pengganti.
-         * Bila pencarian poster tidak menemukan apa pun (judul donghua panjang sering tidak punya
-         * padanan persis), kartu berakhir tanpa gambar sama sekali — padahal URL aslinya ADA.
-         * `null` selalu lebih buruk daripada URL asli: kalau host hanya menolak hotlink,
-         * `data-fallback` di frontend menampilkan placeholder; kalau host ternyata mengizinkan,
-         * posternya tampil normal. Yang benar-benar dilarang adalah mem-PROXY atau memalsukan
-         * Referer — itu tetap tidak dilakukan.
+         * Putaran 30 sempat mencoba mempertahankannya dengan alasan "null selalu lebih buruk".
+         * Itu SALAH dan sudah dibuktikan: `animexin.dev/wp-content/uploads/...` membalas
+         * **HTTP 403** dengan `Cross-Origin-Resource-Policy: same-origin` + `Cf-Mitigated:
+         * challenge`. Browser PASTI menolaknya, jadi mengirim URL itu hanya menghasilkan kartu
+         * rusak; hasil visualnya sama dengan `null`, tetapi melanggar kebijakan situs sumber.
          *
-         * Catatan konsistensi: `browse()` dan `search()` selalu memakai gambar asli (tidak lewat
-         * fungsi ini), jadi mengganti `null` dengan URL asli justru menyamakan perilaku.
+         * Posternya karena itu diganti dari API metadata publik (Kitsu/Bangumi/MangaBaka/AniList).
+         * TIDAK ada proxy, TIDAK ada spoof Referer.
          */
+        for (const it of targets) it.image = null;
         if (!enrichImages || !metadata?.lookupImage) return out;
 
         // 1) Poster yang sudah ada di cache → pakai segera (tanpa jaringan, tanpa anggaran).
@@ -463,7 +462,10 @@ export function createRegistry({
                 }
                 const searchKey = `browse-search:${adapter.id}:${query.toLowerCase()}`;
                 const found = await wrap(searchKey, ttl.searchTtlMs, () => adapter.search(query, ctx));
-                const items = (Array.isArray(found.value) ? found.value : []).slice(0, 60);
+                const raw = (Array.isArray(found.value) ? found.value : []).slice(0, 60);
+                // Putaran 31: katalog satu sumber juga mengganti gambar yang diblokir hotlink.
+                const safe = await withSafeImages(raw);
+                const items = [...safe];
                 const options = browseOptionsOf(adapter);
                 return {
                     source: adapter.id,
@@ -501,11 +503,14 @@ export function createRegistry({
                 const seeds = Array.isArray(adapter.donghuaSeeds) ? adapter.donghuaSeeds : [];
                 const titles = [...new Set([...seeds, ...metaTitles])].slice(0, 12);
                 const found = await wrap(`browse:donghua:${adapter.id}`, ttl.searchTtlMs, () => adapter.browseDonghua(titles, ctx));
+                // Putaran 31: gambar sumber yang diblokir hotlink diganti poster metadata.
+                const safe = await withSafeImages(Array.isArray(found.value) ? found.value : []);
+                const items = [...safe];
                 const options = browseOptionsOf(adapter);
                 return {
                     source: adapter.id,
                     data: {
-                        items: Array.isArray(found.value) ? found.value : [],
+                        items,
                         page: 1,
                         hasNext: false,
                         filters: options.filters,
@@ -534,9 +539,19 @@ export function createRegistry({
             const r = await wrap(key, ttl.searchTtlMs, () => adapter.browse({
                 filter, genre, page: safePage, year: safeYear, season: safeSeason,
             }, ctx));
+            /*
+             * Putaran 31 — *"masih blank beberapa"*. Halaman katalog satu sumber dulu mengirim
+             * gambar mentah dari situs, termasuk `animexin.dev/wp-content/...` yang membalas
+             * HTTP 403 + `Cross-Origin-Resource-Policy: same-origin`; browser menolaknya
+             * sehingga SEMUA kartu jatuh ke placeholder. Sekarang jalur ini ikut mengganti
+             * gambar sumber `blocked` dengan poster metadata, sama seperti beranda.
+             */
+            const pageData = r.value && typeof r.value === 'object'
+                ? { ...r.value, items: [...await withSafeImages(Array.isArray(r.value.items) ? r.value.items : [])] }
+                : r.value;
             return {
                 source: adapter.id,
-                data: r.value,
+                data: pageData,
                 fallback: false,
                 stale: r.cache === 'stale',
                 errors: r.error ? [describeError(r.error)] : [],

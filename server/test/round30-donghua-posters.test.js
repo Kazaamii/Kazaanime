@@ -19,11 +19,15 @@
  *     the Heavens]") yang tidak punya padanan persis di Kitsu/Bangumi/MangaBaka. AniList punya
  *     katalognya dan host gambarnya (s4.anilist.co) dipakai lintas situs.
  *
- *  4. **Gambar asli dibuang lebih dulu.** `withSafeImages` men-null-kan SEMUA gambar AnimeXin
- *     sebelum mencari pengganti, padahal `browse()`/`search()` selalu memakai gambar asli —
- *     kebijakan `blocked` tidak pernah konsisten. `null` selalu lebih buruk: kalau host menolak
- *     hotlink, `data-fallback` menampilkan placeholder; kalau mengizinkan, posternya tampil.
- *     Sekarang gambar asli dipertahankan dan hanya DITIMPA bila poster pengganti ditemukan.
+ *  4. **Katalog satu sumber tidak ikut mengganti gambar.** `browse()` mengirim URL AnimeXin
+ *     mentah ke browser. Header aslinya sudah diperiksa: `animexin.dev/wp-content/...` membalas
+ *     **HTTP 403** + `Cross-Origin-Resource-Policy: same-origin` (Cf-Mitigated: challenge), jadi
+ *     browser menolak SEMUA kartu → placeholder. Putaran 31 menambahkan `withSafeImages` di
+ *     jalur `browse()` (biasa, pencarian, dan donghua).
+ *
+ * Putaran 31 juga mengembalikan pembuangan gambar asli (percobaan putaran 30 mempertahankannya
+ * terbukti salah karena 403 di atas) dan menambahkan kueri AniList TANPA penanda season
+ * ("Swallowed Star Season 5" → juga cari "Swallowed Star").
  *
  * Yang TIDAK diubah: `imagePolicy: 'blocked'` tetap tercatat untuk AnimeXin, tanpa proxy/spoof
  * Referer, aturan pencocokan poster tetap "judul harus persis sama", dan `out.partial` tetap
@@ -71,10 +75,13 @@ test('round30: AnimeXin tetap memblokir hotlink (tidak ada proxy/spoof Referer)'
     for (const bad of [/proxyImage/i, /Referer:\s*['"]https:\/\/animexin/i]) {
         assert.doesNotMatch(src, bad, `tidak boleh ada bypass hotlink: ${bad}`);
     }
-    // Putaran 30: URL asli TIDAK dikosongkan lagi (null = kartu kosong). Bila host menolak
-    // hotlink, frontend menampilkan placeholder lewat data-fallback.
+    /*
+     * Putaran 31: gambar asli WAJIB dibuang. `animexin.dev/wp-content/...` membalas HTTP 403
+     * + `Cross-Origin-Resource-Policy: same-origin` (Cf-Mitigated: challenge) — browser tidak
+     * akan pernah menampilkannya, dan mengirimkannya melanggar kebijakan situs sumber.
+     */
     const agg = read('server/sources/index.js');
-    assert.doesNotMatch(agg, /for \(const it of targets\) it\.image = null;/, 'gambar asli tidak boleh dibuang');
+    assert.match(agg, /for \(const it of targets\) it\.image = null;/, 'gambar asli yang diblokir harus dibuang');
     assert.match(agg, /if \(!enrichImages \|\| !metadata\?\.lookupImage\) return out;/, 'tetap tidak ada proxy gambar');
 });
 
@@ -206,27 +213,25 @@ test('round30: pekerjaan yang melewati anggaran tetap berjalan (cache terisi, ha
 
     const res = await registry.latest();
     assert.equal(res.partial, true, 'melewati anggaran → partial (cache CDN pendek)');
-    // Putaran 30: gambar yang belum siap = URL ASLI (bukan null), jadi kartu tidak kosong.
-    assert.match(res.data[0].image, /^https:\/\/animexin\.test\//, 'respons pertama tetap cepat: poster belum siap → URL asli');
+    assert.equal(res.data[0].image, null, 'respons pertama tetap cepat: poster belum siap, pencarian lanjut di belakang');
 
     // Beri waktu pekerjaan latar menyelesaikan cache-nya.
     await new Promise((r) => setTimeout(r, 250));
     assert.equal(resolved, 1, 'pekerjaan latar TIDAK dibuang setelah anggaran habis');
 });
 
-test('round30: judul tanpa poster pengganti memakai URL asli, bukan gambar acak', async () => {
+test('round31: judul tanpa poster pengganti → null (placeholder), bukan URL 403 atau gambar acak', async () => {
     /*
-     * Inti keluhan "hanya sebagian yang muncul" adalah kartu yang BENAR-BENAR kosong. `null`
-     * selalu lebih buruk daripada URL asli: bila host menolak hotlink, frontend menampilkan
-     * placeholder lewat data-fallback; bila host mengizinkan, poster tampil. Yang tidak boleh
-     * adalah memakai gambar judul LAIN.
+     * URL mentah AnimeXin membalas HTTP 403 + CORP same-origin, jadi browser pasti menolaknya.
+     * Mengirim URL itu menghasilkan kartu rusak dan melanggar kebijakan sumber; `null` membuat
+     * frontend memakai placeholder yang rapi. Yang tidak boleh: memakai gambar judul LAIN.
      */
     const items = [animeItem('Tidak Ada Dimana Pun', 'x')];
     const A = stubSource('animexin', items);
     const metadata = { cachedImage: () => null, lookupImage: async () => null };
     const registry = createRegistry({ adapters: [A], metadata, cache: new TtlCache(), ttl: TTL, enrichImages: true, enrichBudgetMs: 500 });
     const res = await registry.latest();
-    assert.equal(res.data[0].image, 'https://animexin.test/raw/x.jpg', 'URL asli dipertahankan');
+    assert.equal(res.data[0].image, null, 'URL asli yang 403 tidak dikirim ke browser');
     assert.notEqual(res.partial, true, 'judul tanpa poster bukan alasan menandai partial');
 });
 
@@ -243,4 +248,102 @@ test('round30: anggaran enrichment dinaikkan tetapi tetap di bawah anggaran requ
     // Konkurensi cukup untuk menyelesaikan belasan judul dalam anggaran tersebut.
     const conc = Number(/enrichConcurrency:\s*int\([^,]+,\s*(\d+)/.exec(cfg)?.[1]);
     assert.ok(conc >= 6, `konkurensi minimal 6 (dapat ${conc})`);
+});
+
+/* ------------------------------------------------------------------ */
+/* 6. Putaran 31 — cakupan pencarian poster & jalur katalog            */
+/* ------------------------------------------------------------------ */
+
+test('round31: AniList JUGA mencari judul tanpa penanda season (bukan hanya judul mentah)', async () => {
+    /*
+     * Bug nyata: `anilistPoster` hanya meng-query judul yang dikirim. Untuk "Swallowed Star
+     * Season 5" itu satu kueri, dan AniList tidak punya entri berjudul persis begitu — entrinya
+     * "Swallowed Star". `baseKeys` sudah dipakai untuk mencocokkan, tetapi bentuk tanpa season
+     * tak pernah di-QUERY, jadi hasil yang seharusnya cocok pun tak pernah muncul.
+     */
+    const queries = [];
+    const createClient = (_net, opts) => ({
+        async json(url, o = {}) {
+            if (opts.source === 'kitsu') return { data: [] };
+            if (opts.source === 'bangumi') return { list: [] };
+            if (opts.source === 'mangabaka') return { data: [] };
+            if (opts.source === 'anilist') {
+                const q = JSON.parse(o.body).variables.search;
+                queries.push(q);
+                // Hanya judul TANPA penanda season yang ada di katalog AniList.
+                if (q === 'Swallowed Star') {
+                    return { data: { Page: { media: [
+                        { id: 113415, title: { romaji: 'Swallowed Star' }, coverImage: { extraLarge: 'https://s4.anilist.co/swallowed.jpg' } },
+                    ] } } };
+                }
+                return { data: { Page: { media: [] } } };
+            }
+            throw new Error('tak dikenal');
+        },
+    });
+    const m = createMetadata({ network: {}, createClient, cache: new TtlCache() });
+    const hit = await m.lookupImage('Swallowed Star Season 5');
+    assert.ok(queries.includes('Swallowed Star'), `kueri tanpa season harus dicoba (dapat: ${queries.join(' | ')})`);
+    assert.equal(hit?.image, 'https://s4.anilist.co/swallowed.jpg', 'poster ditemukan lewat judul tanpa penanda season');
+});
+
+test('round31: katalog satu sumber (browse) TIDAK mengirim gambar sumber yang diblokir', async () => {
+    /*
+     * Keluhan lanjutan pengguna: *"masih blank beberapa"*. Halaman katalog AnimeXin dulu
+     * mengirim URL `animexin.dev/wp-content/...` mentah. Header aslinya sudah diperiksa:
+     * HTTP 403 + `Cross-Origin-Resource-Policy: same-origin` (Cf-Mitigated: challenge), jadi
+     * browser menolak SEMUA kartu dan semuanya jatuh ke placeholder.
+     */
+    const items = [
+        { title: 'Wan Jie Du Zun [Ten Thousand Worlds]', slug: 'wan-jie', image: 'https://animexin.test/raw/a.jpg', source: 'animexin' },
+        { title: 'Martial Master', slug: 'martial-master', image: 'https://animexin.test/raw/b.jpg', source: 'animexin' },
+    ];
+    const A = {
+        id: 'animexin', name: 'AnimeXin', baseUrl: 'https://animexin.test',
+        supportsLatest: true, supportsBrowse: true,
+        policy: { tos: { verdict: 'allowed' }, imagePolicy: 'blocked' },
+        parseRef: (p) => ({ slug: p[0] }),
+        titleHint: (r) => r.slug,
+        latest: async () => items,
+        browse: async () => ({ items, page: 1, hasNext: false }),
+        getAnime: async () => items[0],
+        getEpisode: async () => ({}),
+    };
+    const metadata = {
+        cachedImage: () => null,
+        // Satu judul ketemu poster, satu tidak — dua-duanya TIDAK boleh memakai URL raw.
+        lookupImage: async (t) => (t === 'Martial Master' ? { image: 'https://media.kitsu.app/p.jpg', banner: null } : null),
+    };
+    const registry = createRegistry({ adapters: [A], metadata, cache: new TtlCache(), ttl: TTL, enrichImages: true, enrichBudgetMs: 500 });
+    const res = await registry.browse({ source: 'animexin' });
+    const got = res.data.items;
+    assert.equal(got.length, 2);
+    for (const it of got) {
+        assert.doesNotMatch(String(it.image || ''), /animexin\.test\/raw/, 'URL sumber yang 403 tidak boleh sampai ke browser');
+    }
+    assert.equal(got[1].image, 'https://media.kitsu.app/p.jpg', 'poster pengganti dipakai bila ketemu');
+});
+
+test('round31: katalog donghua per sumber juga memakai poster aman', async () => {
+    const items = [{ title: 'Spirit Cage: No Regrets', slug: 'spirit-cage', image: 'https://animexin.test/raw/s.jpg', source: 'animexin' }];
+    const A = {
+        id: 'animexin', name: 'AnimeXin', baseUrl: 'https://animexin.test',
+        supportsLatest: true, supportsBrowse: true, supportsSearch: false,
+        policy: { tos: { verdict: 'allowed' }, imagePolicy: 'blocked' },
+        parseRef: (p) => ({ slug: p[0] }),
+        titleHint: (r) => r.slug,
+        latest: async () => items,
+        browseDonghua: async () => items,
+        getAnime: async () => items[0],
+        getEpisode: async () => ({}),
+    };
+    const metadata = {
+        latestDonghua: async () => ({ provider: 'anilist', items: [] }),
+        cachedImage: () => null,
+        lookupImage: async () => ({ image: 'https://lain.bgm.tv/pic/cover/l/x.jpg', banner: null }),
+    };
+    const registry = createRegistry({ adapters: [A], metadata, cache: new TtlCache(), ttl: TTL, enrichImages: true, enrichBudgetMs: 500 });
+    const res = await registry.browse({ source: 'animexin', filter: 'donghua' });
+    assert.doesNotMatch(String(res.data.items[0].image || ''), /animexin\.test\/raw/);
+    assert.equal(res.data.items[0].image, 'https://lain.bgm.tv/pic/cover/l/x.jpg');
 });
