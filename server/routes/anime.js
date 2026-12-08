@@ -188,8 +188,26 @@ function setCacheHeaders(res, result, cdn) {
         res.set('Cache-Control', 'no-store');
         return;
     }
-    // partial = poster pengganti belum semuanya ketemu (masih dicari di belakang) → cache singkat
-    const sMax = result.fallback || result.stale ? Math.min(120, cdn.cdnMaxAge) : result.partial ? Math.min(60, cdn.cdnMaxAge) : cdn.cdnMaxAge;
+    /*
+     * Cache CDN per keadaan (putaran 31b).
+     *
+     * Dulu `partial` (poster pengganti belum semuanya ketemu) memaksa `s-maxage=60`. Untuk
+     * halaman katalog berisi belasan judul, `partial` HAMPIR SELALU true — beberapa judul
+     * memang tidak punya padanan poster di katalog mana pun. Akibatnya CDN dibekukan di
+     * respons PERTAMA (yang paling banyak kosong, karena enrichment baru berjalan di latar),
+     * lalu menyajikannya berulang: jumlah poster yang terlihat berubah-ubah tiap permintaan.
+     *
+     * Sekarang yang dipersingkat hanya respons yang BENAR-BENAR kosong (belum ada satu pun
+     * gambar, biasanya karena anggaran habis sebelum apa pun selesai). Begitu ada gambar,
+     * respons di-cache normal — poster yang belum ketemu tetap dicari di latar dan cache
+     * metadata yang menyimpannya, bukan cache CDN.
+     */
+    const noImagesYet = Array.isArray(result?.data)
+        ? result.data.every((it) => !it?.image)
+        : Array.isArray(result?.data?.items) && result.data.items.every((it) => !it?.image);
+    const sMax = result.fallback || result.stale
+        ? Math.min(120, cdn.cdnMaxAge)
+        : result.partial && noImagesYet ? Math.min(60, cdn.cdnMaxAge) : cdn.cdnMaxAge;
     res.set('Cache-Control', `public, max-age=${result.fallback || result.stale ? 0 : 60}, s-maxage=${sMax}, stale-while-revalidate=${cdn.cdnStale}`);
 }
 

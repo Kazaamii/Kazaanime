@@ -1964,10 +1964,11 @@ Sisa 20% (`Soul Land 2: The Peerless Tang Sect`) sengaja dibiarkan: bentuk pokok
 titik dua sehingga tidak cocok persis. Aturan "judul harus persis sama" tetap dipertahankan —
 poster judul lain lebih buruk daripada placeholder.
 
-**Verifikasi.** `npm test` **665 tes lulus** (5 tes baru). Uji mutasi: menghapus `withSafeImages`
+**Verifikasi.** `npm test` **667 tes lulus** (7 tes baru). Uji mutasi: menghapus `withSafeImages`
 dari `browse()` → 1 tes gagal; menghapus kueri tanpa-season → 1 tes gagal; mematikan pemecahan
 kurung depan → 1 tes gagal; menghapus pengurutan judul ber-kurung → 1 tes gagal; mengembalikan TTL
-6 jam untuk hasil tidak pasti → 1 tes gagal; pulih → hijau. Audit halaman: 5/5 HTML bersih,
+6 jam untuk hasil tidak pasti → 1 tes gagal; mengembalikan TTL poster-berhasil → 2 tes gagal;
+membekukan semua respons `partial` → 1 tes gagal; pulih → hijau. Audit halaman: 5/5 HTML bersih,
 6/6 pemeriksaan render lulus.
 
 **Dua perbaikan lanjutan (putaran 31b).**
@@ -1976,6 +1977,13 @@ kurung depan → 1 tes gagal; menghapus pengurutan judul ber-kurung → 1 tes ga
 | --- | --- | --- |
 | 3 | **Judul ber-kurung di DEPAN tidak pernah dipecah.** `bracketParts()` hanya mengenali kurung di akhir (`"Judul [Alt]"`), jadi `"[Martial Universe] Wu Dong Qian Kun Season 7"` hanya dicari sebagai bentuk ber-kurung — yang tidak ada di katalog mana pun | Isi kurung di depan dibuang agar judul aslinya ikut dicari; isi kurungnya tetap dipakai sebagai kunci pencocokan. Judul ber-kurung juga diurutkan paling akhir agar tidak menghabiskan jatah 2 kueri |
 | 4 | **Poster bisa hilang lagi setelah sempat muncul.** Hasil "tidak ada poster" disimpan 6 jam, termasuk ketika AniList gagal karena **rate limit** — padahal posternya ada. Inilah sebabnya `Swallowed Star Season 5` sempat berposter lalu `null` lagi | Kegagalan cadangan terakhir ditandai "belum pasti" dan disimpan dengan TTL pendek (30 menit), lalu dinormalkan menjadi `null` untuk pemanggil |
+
+**Dua bug lanjutan (putaran 31c), ditemukan saat verifikasi produksi.**
+
+| # | Masalah | Perbaikan |
+| --- | --- | --- |
+| 5 | **Poster yang BERHASIL hanya di-cache 6 jam.** `missTtl(v)` dipanggil dengan objek poster (truthy tetapi bukan penanda "belum pasti"), jadi cabang "poster ditemukan → 24 jam" tidak pernah tercapai | `ttlFor(v)` ditulis ulang: poster → 24 jam, tidak pasti → 30 menit, pasti tidak ada → 6 jam |
+| 6 | **CDN membekukan respons katalog yang belum lengkap.** `result.partial` memaksa `s-maxage=60`. Untuk katalog belasan judul, `partial` hampir SELALU true (beberapa judul memang tak punya padanan poster), sehingga CDN menyajikan respons PERTAMA (paling banyak kosong) berulang — jumlah poster yang terlihat berubah-ubah tiap permintaan | Hanya respons yang **belum punya satu pun gambar** yang dipersingkat; begitu ada gambar, cache normal |
 
 **Hasil produksi (terukur pada `browse?source=animexin&filter=donghua`):**
 

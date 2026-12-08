@@ -420,3 +420,43 @@ test('round31: "tidak ada poster" karena AniList gagal TIDAK disimpan 6 jam', as
     const hit = await m.lookupImage('Swallowed Star Season 5');
     assert.equal(hit?.image, 'https://s4.anilist.co/swallowed.jpg', 'poster ditemukan lagi setelah TTL pendek habis');
 });
+
+test('round31: poster yang DITEMUKAN tetap di-cache 24 jam (bukan TTL miss)', async () => {
+    /*
+     * Bug nyata: `missTtl(v)` dipanggil dengan objek poster (truthy, tetapi bukan penanda
+     * "belum pasti"), sehingga poster yang BERHASIL hanya disimpan 6 jam. Ini memperpendek
+     * umur cache yang seharusnya 24 jam dan membuat poster sering dicari ulang (memperbesar
+     * risiko kena rate limit AniList).
+     */
+    const createClient = (_net, opts) => ({
+        async json(url, o = {}) {
+            if (opts.source === 'kitsu') {
+                return { data: [{ id: 1, attributes: { canonicalTitle: 'Martial Master', posterImage: { original: 'https://media.kitsu.app/m.jpg' } } }] };
+            }
+            if (opts.source === 'bangumi') return { list: [] };
+            if (opts.source === 'mangabaka') return { data: [] };
+            if (opts.source === 'anilist') return { data: { Page: { media: [] } } };
+            throw new Error('tak dikenal');
+        },
+    });
+    const cache = new TtlCache();
+    const m = createMetadata({ network: {}, createClient, cache });
+    const hit = await m.lookupImage('Martial Master');
+    assert.ok(hit?.image, 'poster harus ditemukan');
+    const entry = cache.map.get(`meta:img:${'martialmaster'}`);
+    const ttlMs = entry.expires - entry.storedAt;
+    // metadataTtlMs = 24 jam; miss = 6 jam. Poster yang berhasil harus memakai yang panjang.
+    assert.ok(ttlMs >= 12 * 3600 * 1000, `poster berhasil harus di-cache panjang, dapat ${Math.round(ttlMs / 3600000)} jam`);
+});
+
+test('round31: katalog yang sebagian posternya kosong TIDAK dibekukan CDN 60 detik', () => {
+    /*
+     * `s-maxage=60` untuk semua respons `partial` membuat CDN menyajikan respons PERTAMA
+     * (paling banyak kosong) berulang-ulang — poster yang terlihat jadi berubah-ubah.
+     * Yang boleh dipersingkat hanya respons yang belum punya gambar sama sekali.
+     */
+    const src = read('server/routes/anime.js');
+    assert.match(src, /noImagesYet/, 'route harus membedakan "belum ada gambar" dari "sebagian kosong"');
+    assert.match(src, /result\.partial && noImagesYet/, 'hanya respons tanpa gambar yang dipersingkat');
+    assert.doesNotMatch(src, /: result\.partial \? Math\.min\(60/, 'tidak boleh mempersingkat SEMUA respons partial');
+});
