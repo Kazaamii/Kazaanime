@@ -140,6 +140,12 @@ export const ANILIST_MEDIA_QUERY = `query ($id: Int, $idMal: Int) {
  * @param {{network: any, createClient: Function, cache: import('../lib/cache.js').TtlCache, config?: typeof METADATA}} deps
  */
 /** Ada huruf Han/Kana/Hangul? */
+/**
+ * Penanda hasil "tidak ada poster, TAPI pencarian terakhir gagal" (putaran 31).
+ * Disimpan di cache dengan TTL pendek, lalu dinormalkan menjadi `null` untuk pemanggil.
+ */
+const UNCERTAIN_MISS = Object.freeze({ uncertain: true });
+
 export const hasCjk = (s) => /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(String(s || ''));
 
 /** Kunci pembanding judul yang aman untuk huruf Mandarin: tanpa spasi/tanda baca, huruf kecil, NFKC. */
@@ -432,7 +438,15 @@ export function createMetadata({ network, createClient, cache, config = METADATA
             const t = cleanText(title);
             if (!t) return null;
             const key = `meta:img:${titleKey(t)}`;
-            const r = await cache.wrap(key, { ttl: (v) => (v ? CACHE.metadataTtlMs : CACHE.metadataMissTtlMs) }, async () => {
+            /*
+             * Putaran 31 — TTL per nilai:
+             *   poster ditemukan  → metadataTtlMs (24 jam)
+             *   tidak ada, pasti  → metadataMissTtlMs (6 jam)
+             *   tidak pasti       → metadataMissTtlMs / 12 (30 menit), supaya poster yang tertahan
+             *                       rate limit AniList tidak hilang berjam-jam
+             */
+            const missTtl = (v) => (v === UNCERTAIN_MISS ? Math.max(60000, Math.round(CACHE.metadataMissTtlMs / 12)) : CACHE.metadataMissTtlMs);
+            const r = await cache.wrap(key, { ttl: (v) => (v ? missTtl(v) : CACHE.metadataMissTtlMs) }, async () => {
                 const { main, alt } = bracketParts(t);
                 const base = stripSeason(main);
                 /*
@@ -452,6 +466,13 @@ export function createMetadata({ network, createClient, cache, config = METADATA
                 const baseKeys = new Set([base, stripSeason(alt), coreBase].filter(Boolean).map(titleKey));
                 const toHit = (a) => (a?.image ? { image: a.image, banner: a.banner, provider: 'kitsu' } : null);
                 let failure = null;
+                /**
+                 * Putaran 31 — AniList gagal (biasanya rate limit) berarti kita TIDAK TAHU apakah
+                 * posternya ada. Kalau hasil "tidak ada" disimpan dengan TTL 6 jam, poster yang
+                 * sebenarnya tersedia akan hilang berjam-jam: persis gejala "sebagian muncul,
+                 * kadang hilang lagi". Ditandai di sini supaya pemanggil bisa memakai TTL pendek.
+                 */
+                let lastResortFailed = false;
                 /**
                  * `quiet` menelan kegagalan satu sumber lalu lanjut ke sumber berikutnya.
                  * Putaran 30: penampung kegagalannya bisa dipisah (`sink`). Kegagalan sumber
@@ -508,7 +529,7 @@ export function createMetadata({ network, createClient, cache, config = METADATA
                      */
                     const img = await quiet(
                         () => anilistPoster([t, main, alt, native, core].filter(Boolean), fullKeys, baseKeys, ctx),
-                        { get: () => null, set: () => {} }, // kegagalan di sini sengaja diabaikan
+                        { get: () => null, set: () => { lastResortFailed = true; } },
                     );
                     if (img) return { image: img, banner: null, provider: 'anilist' };
                 }
@@ -517,9 +538,15 @@ export function createMetadata({ network, createClient, cache, config = METADATA
                  * "tidak ada poster" 6 jam, supaya percobaan berikutnya masih bisa menemukannya.
                  */
                 if (failure) throw failure;
+                /*
+                 * Tidak ada poster ditemukan. Kalau cadangan TERAKHIR gagal (bukan sekadar tidak
+                 * cocok), anggap belum pasti: pemanggil memberi TTL pendek lewat penanda ini.
+                 */
+                if (lastResortFailed) return UNCERTAIN_MISS;
                 return null;
             });
-            return r.value;
+            // Penanda "belum pasti" tidak boleh bocor ke pemanggil: tetap `null` (placeholder).
+            return r.value === UNCERTAIN_MISS ? null : r.value;
         },
     };
 }
