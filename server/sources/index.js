@@ -222,6 +222,15 @@ export function createRegistry({
      * (frontend memakai placeholder); pencarian tetap jalan di belakang & mengisi cache.
      * Array hasil diberi properti `partial = true` bila batas waktu habis sebelum semua pencarian
      * selesai → route memakai cache CDN pendek supaya poster yang menyusul cepat terlihat.
+     *
+     * Putaran 30 (8 Des 2026) — *"thumbnail donghua hanya sebagian yang muncul"*:
+     *  - Pekerjaan enrichment TIDAK LAGI DIBATALKAN saat anggaran habis. Penungguan tetap
+     *    diputus (respons tetap cepat), tetapi `all` dibiarkan berjalan sampai selesai sehingga
+     *    `lookupImage` benar-benar mengisi cache-nya. Dulu hasil yang datang setelah batas waktu
+     *    hanya dibuang bersama promise-nya, jadi judul yang sama tetap kosong pada permintaan
+     *    berikutnya sampai cache dingin lagi — poster seolah "hilang sebagian" terus-menerus.
+     *  - Karena itu, cek cache lebih dulu (sinkron): poster yang sudah pernah ditemukan langsung
+     *    dipakai tanpa menunggu jaringan sama sekali.
      */
     async function withSafeImages(items) {
         const out = items.map((it) => ({ ...it }));
@@ -230,11 +239,25 @@ export function createRegistry({
         for (const it of targets) it.image = null;
         if (!enrichImages || !metadata?.lookupImage) return out;
 
+        // 1) Poster yang sudah ada di cache → pakai segera (tanpa jaringan, tanpa anggaran).
+        const pending = [];
+        for (const it of targets) {
+            const cached = metadata.cachedImage?.(it.title) || null;
+            if (cached?.image) {
+                it.image = cached.image;
+                if (cached.banner && !it.banner) it.banner = cached.banner;
+            } else {
+                pending.push(it);
+            }
+        }
+        if (!pending.length) return out;
+
+        // 2) Sisanya dicari; hasil ditulis ke `results` walau penungguan sudah diputus.
         const results = new Map();
         let next = 0;
         const worker = async () => {
-            while (next < targets.length) {
-                const it = targets[next++];
+            while (next < pending.length) {
+                const it = pending[next++];
                 try {
                     results.set(it, await metadata.lookupImage(it.title, {}, { resolveNative: () => nativeTitleOf(it) }));
                 } catch {
@@ -242,16 +265,18 @@ export function createRegistry({
                 }
             }
         };
-        const all = Promise.all(Array.from({ length: Math.min(enrichConcurrency, targets.length) }, worker));
+        const all = Promise.all(Array.from({ length: Math.min(enrichConcurrency, pending.length) }, worker));
         let timer;
         await Promise.race([all, new Promise((r) => { timer = setTimeout(r, enrichBudgetMs); })]);
         clearTimeout(timer);
-        for (const it of targets) {
+        // Jangan pernah membiarkan promise yang masih berjalan menjadi unhandled rejection.
+        all.catch(() => {});
+        for (const it of pending) {
             const hit = results.get(it);
             if (hit?.image) it.image = hit.image;
             if (hit?.banner && !it.banner) it.banner = hit.banner;
         }
-        if (results.size < targets.length) Object.defineProperty(out, 'partial', { value: true });
+        if (results.size < pending.length) Object.defineProperty(out, 'partial', { value: true });
         return out;
     }
 

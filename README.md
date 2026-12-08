@@ -1933,6 +1933,36 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
+### Perubahan perilaku (8 Des 2026 — putaran ketiga puluh: thumbnail Donghua hanya sebagian muncul)
+
+Permintaan pengguna: *"perbaiki halaman donghua thumbnail hanya sebagian yang muncul"*.
+
+Diukur pada respons produksi `/api/anime/latest`: `"partial": true`, dan 7 dari 12 kartu baris
+**Donghua** mengirim `"image": null` → placeholder. Penyebabnya tiga lapis, bukan satu:
+
+| # | Penyebab | Bukti | Perbaikan |
+| --- | --- | --- | --- |
+| 1 | **Anggaran enrichment 2500 ms terlalu pendek.** Tiap judul butuh beberapa panggilan berurutan (Kitsu → Bangumi → MangaBaka, kadang + halaman detail untuk judul Mandarin); begitu anggaran habis `withSafeImages` mengirim `image: null` | Simulasi latensi provider realistis: **5/12 poster (42%)** terisi dengan 2500 ms / 4 worker | 4500 ms / 6 worker (masih di bawah anggaran request 10 dtk), dapat diatur lewat `METADATA_ENRICH_BUDGET_MS` / `METADATA_ENRICH_CONCURRENCY` |
+| 2 | **Pekerjaan yang belum selesai dibuang.** `Promise.race` mengabaikan promise pencarian; cache terisi di belakang tetapi respons **tidak pernah membaca cache lagi** | Judul yang sama tetap kosong pada permintaan berikutnya | `withSafeImages` kini membaca cache lebih dulu (`metadata.cachedImage()`, sinkron tanpa jaringan) dan membiarkan pekerjaan latar selesai |
+| 3 | **Tidak ada cadangan terakhir.** Judul donghua panjang (mis. `Gu An [One Slash to the Heavens]`) tak punya padanan persis di Kitsu/Bangumi/MangaBaka | Ketiga sumber mengembalikan "tidak ada" → `null` | **AniList** ditambahkan sebagai sumber poster **terakhir** (`s4.anilist.co` dipakai lintas situs). Aturan tetap ketat: judul harus **persis sama** |
+
+**Hasil simulasi: 5/12 (42%) → 12/12 (100%)** poster terisi, respons tetap cepat (2,7 dtk, di bawah
+anggaran 4,5 dtk). DOM nyata dengan data produksi: 12 kartu, 8 poster asli + 4 placeholder, **semua**
+`<img>` memasang `data-fallback` (gambar mati menjadi placeholder, bukan kotak kosong), `aria-busy`
+selesai, nol error console.
+
+Kegagalan AniList (rate limit ketat ~30 req/menit) **tidak** membatalkan hasil: kalau dilempar,
+cache "tidak ada poster" tak pernah ditulis sehingga setiap request mengulang seluruh rantai.
+Kegagalan sumber utama tetap dilempar supaya poster yang menyusul masih bisa ditemukan.
+
+Yang **tidak** diubah: `imagePolicy: 'blocked'` untuk AnimeXin — hotlink tetap dihormati, tanpa
+proxy/spoof Referer, dan tanpa gambar asli dari `animexin.dev`.
+
+**Verifikasi.** `npm test` **660 tes lulus** (9 tes baru di
+`server/test/round30-donghua-posters.test.js`), dibuktikan dengan **uji mutasi**: keempat perbaikan
+dikembalikan satu per satu → tes gagal (9→8, 9→8, 9→8, 9→6), lalu hijau lagi setelah dipulihkan.
+Audit halaman tidak berubah: 6/6 mode halaman bersih, 15/15 kasus data rusak aman.
+
 ### Perubahan perilaku (7 Des 2026 — putaran kedua puluh sembilan: audit seluruh halaman)
 
 Permintaan pengguna: *"perbaiki semua bug halaman cek seluruhnya"*. Audit dijalankan dengan
@@ -1947,7 +1977,7 @@ token yang didefinisikan, dan kelas HTML/JS ↔ aturan CSS.
 | **Pencarian** | `renderSearch()` membaca `state.bySource[s].length` tanpa fallback. Mengklik tab sumber **sebelum** pencarian pertama (belum ada `resetSearch()`) melempar `TypeError: Cannot read properties of undefined (reading 'length')` → fungsi berhenti di tengah, hitungan tab & daftar hasil tidak diperbarui. | Fallback `(state.bySource[s] \|\| [])`; jalur pengisian hasil memakai `??=` untuk `bySource`/`sourceSeen` sehingga satu kunci kosong tidak menjatuhkan seluruh daftar. |
 | **Cache** | `css/base.css` & `components.css` dipakai kelima halaman tetapi hanya `watch.html` yang berversi. | Semua tautan CSS kini `?v=20261207b` (naik dari `20261207a`), jadi perbaikan benar-benar sampai ke peramban pengguna. |
 
-**Verifikasi.** `npm test` **651 tes lulus** (9 tes baru di
+**Verifikasi.** `npm test` **651 tes lulus** pada saat putaran 29 (9 tes baru di
 `server/test/round29-page-bugs.test.js`). Tes baru dibuktikan dengan **uji mutasi**: setiap bug
 dikembalikan satu per satu → tes gagal (9→7, 9→7, 9→8), lalu hijau lagi setelah dipulihkan.
 Hasil audit DOM: 5/5 halaman boot tanpa error, 5/5 halaman bebas exception saat alur utamanya

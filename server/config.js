@@ -391,12 +391,33 @@ export const METADATA = Object.freeze({
     // Jikan (MyAnimeList) dihapus 22 Okt 2026 atas permintaan pemilik proyek.
     order: list('METADATA_ORDER', ['kitsu', 'anilist']).map((s) => s.toLowerCase()).filter((s) => s !== 'jikan'),
     timeoutMs: int('METADATA_TIMEOUT_MS', 6000, { min: 1000, max: 15000 }),
-    /** Ganti gambar yang dilindungi hotlink (mis. animexin) dengan poster dari Kitsu. */
+    /** Ganti gambar yang dilindungi hotlink (mis. animexin) dengan poster metadata. */
     enrichImages: bool('METADATA_ENRICH_IMAGES', true),
-    enrichBudgetMs: 2500,
-    enrichConcurrency: 4,
-    /** Sumber poster pengganti (urut): kitsu, bangumi (judul Mandarin), mangabaka (cover manhua). */
-    posterSources: list('METADATA_POSTER_SOURCES', ['kitsu', 'bangumi', 'mangabaka']).map((s) => s.toLowerCase()),
+    /**
+     * Putaran 30 (8 Des 2026) — 2500 → 4500 ms.
+     *
+     * Anggaran ini adalah SATU-SATUNYA penyebab "thumbnail donghua hanya sebagian yang muncul":
+     * setiap judul butuh beberapa panggilan berurutan (Kitsu → Bangumi → MangaBaka → AniList,
+     * kadang plus halaman detail untuk judul Mandarin), sementara `withSafeImages` berhenti
+     * menunggu setelah anggaran habis dan mengirim `image: null` untuk sisanya. Dengan 2500 ms
+     * hanya sebagian kecil judul yang selesai.
+     *
+     * 4500 ms masih aman: `SERVER.requestBudgetMs` (anggaran seluruh request /api/anime) = 10 dtk,
+     * dan enrichment berjalan SETELAH scraper selesai. Naikkan bersama requestBudgetMs bila perlu.
+     */
+    enrichBudgetMs: int('METADATA_ENRICH_BUDGET_MS', 4500, { min: 0, max: 8000 }),
+    enrichConcurrency: int('METADATA_ENRICH_CONCURRENCY', 6, { min: 1, max: 12 }),
+    /**
+     * Sumber poster pengganti (urut): kitsu → bangumi (judul Mandarin) → mangabaka (cover manhua)
+     * → anilist (cadangan TERAKHIR, putaran 30).
+     *
+     * AniList ditambahkan 8 Des 2026: keluhan *"thumbnail donghua hanya sebagian yang muncul"*
+     * terjadi karena judul donghua panjang tidak punya padanan PERSIS di tiga sumber pertama.
+     * Katalog AniList jauh lebih lengkap dan host gambarnya (s4.anilist.co) dipakai lintas situs,
+     * jadi aman sebagai gambar kartu. Ditaruh paling akhir supaya gambar yang lebih spesifik
+     * (poster seri dari situs sumber) tetap diprioritaskan.
+     */
+    posterSources: list('METADATA_POSTER_SOURCES', ['kitsu', 'bangumi', 'mangabaka', 'anilist']).map((s) => s.toLowerCase()),
     kitsu: Object.freeze({ baseUrl: 'https://kitsu.app/api/edge', minIntervalMs: 200 }),
     bangumi: Object.freeze({ baseUrl: 'https://api.bgm.tv', minIntervalMs: 500 }),
     mangabaka: Object.freeze({ baseUrl: 'https://api.mangabaka.org/v1', minIntervalMs: 500 }),

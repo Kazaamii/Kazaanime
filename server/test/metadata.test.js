@@ -128,6 +128,8 @@ test('metadata.lookupImage: judul ber-season → poster seri utama (query kedua 
         // Sumber poster berikutnya menjawab "tidak ada" (bukan gagal) → hasil null boleh di-cache
         bangumi: async () => ({ code: 404, error: 'Not Found' }),
         mangabaka: async () => ({ status: 200, data: [] }),
+        // Putaran 30: AniList = cadangan TERAKHIR; di tes ini juga tidak punya judulnya.
+        anilist: async () => ({ data: { Page: { media: [] } } }),
     });
     assert.equal((await m.lookupImage('Swallowed Star Season 5')).image, 'https://media.kitsu.app/anime/43803/poster.jpg');
     assert.deepEqual(queries, ['Swallowed Star Season 5', 'Swallowed Star']);
@@ -192,6 +194,8 @@ test('metadata.lookupImage: Kitsu tidak punya → Bangumi lewat judul Mandarin (
             }
             return { status: 200, data: [{ title: 'Guan Zhong and Bao Shu', content_rating: 'safe', cover: { raw: { url: 'https://s4.anilist.co/x.png' } } }] };
         },
+        // Putaran 30: AniList = cadangan terakhir; di sini juga tanpa judul yang cocok.
+        anilist: async () => ({ data: { Page: { media: [] } } }),
     });
     const daxia = await m.lookupImage('The Guardian of Daxia', {}, { resolveNative: async () => { asked.push('daxia'); return '大夏守墓人'; } });
     assert.deepEqual(daxia, { image: 'https://lain.bgm.tv/pic/cover/l/13/57/466756_xd3AT.jpg', banner: null, provider: 'bangumi' }, 'nama persis, http → https');
