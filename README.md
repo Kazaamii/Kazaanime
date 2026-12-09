@@ -1992,15 +1992,27 @@ sesuai instruksi pengguna, bukan ditampilkan sebagai kotak kosong.
 **Kebijakan tidak berubah:** `imagePolicy: 'blocked'` untuk AnimeXin tetap utuh, tanpa proxy gambar
 dan tanpa spoof Referer. Kegagalan sumber cadangan tetap tidak membatalkan hasil.
 
-**Verifikasi.** `npm test` **678 tes lulus**. Mutasi yang diuji: mengembalikan URL relatif →
-**4 tes gagal** (persis seperti putaran 32). Bukti DOM: 16 item → **12 kartu dirender, 0 tanpa
-poster**.
+**Verifikasi.** `npm test` **679 tes lulus**. Mutasi yang diuji: mengembalikan URL relatif →
+**4 tes gagal** (persis seperti putaran 32); membuat tahap 2 berurutan → **1 tes gagal**
+(`round35`, lihat bagian cakupan tes di bawah). Bukti DOM: 16 item → **12 kartu dirender,
+0 tanpa poster**.
 
-**Batas cakupan tes (jujur).** Urutan tahap 2 (bersamaan vs berurutan) **belum** bisa dibedakan
-oleh tes otomatis: mutasi mengubahnya menjadi berurutan tetap lulus 678/678, karena tes berjalan
-tanpa jeda jaringan sungguhan. Yang mengunci perilaku ini adalah pengukuran simulasi di tabel atas
-(15/16 vs 14/16). Kalau nanti ingin dikunci oleh tes, perlu stub yang meniru jeda rate limit
-AniList secara nyata (≥2 dtk) dan anggaran yang ketat.
+**Cakupan tes atas urutan tahap 2 (putaran 35).** Sempat ditulis di sini bahwa urutan tahap 2
+belum bisa dikunci tes karena stub tidak punya jeda waktu. Itu sudah ditutup.
+
+Percobaan pertama gagal karena mengukur hal yang salah: hasil akhirnya **selalu** terisi, sebab
+tahap 3 (`stillMissing`) mencoba ulang apa pun yang belum dapat poster. Jadi "ada poster atau
+tidak" tidak bisa membedakan kedua implementasi. Yang membedakan adalah **waktu**:
+
+| Tahap 2 | Waktu | Poster |
+| --- | --- | --- |
+| bersamaan | **813 ms** | ada |
+| berurutan | 1615 ms | ada (lewat tahap 3, hampir 2× lebih lambat) |
+
+Tes `round35` karena itu mengukur waktu dengan ambang **1100 ms** (di antara kedua nilai) memakai
+stub deterministik tanpa jaringan. Diverifikasi dengan mutasi: mengubah tahap 2 menjadi berurutan
+→ tes gagal (`butuh 1612 ms`), dipulihkan → hijau. Ini regresi yang sebelumnya lolos ke produksi
+dan hanya ketahuan dari verifikasi manual, jadi sekarang dijaga tes.
 
 ### Perubahan perilaku (9 Des 2026 — putaran ketiga puluh dua: sumber poster pengganti + hapus yang kosong)
 
