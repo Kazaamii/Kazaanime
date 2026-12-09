@@ -1933,6 +1933,32 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
+### Perubahan perilaku (9 Des 2026 — putaran ketiga puluh tujuh: respons "tipis" tidak dibekukan CDN)
+
+Setelah poster terisi 16/16, sisa masalahnya ada di **cache**, bukan di pencarian. Respons **dingin**
+(cache kedaluwarsa / deploy baru) hanya sempat mengisi sebagian judul — terukur 7–8 dari 16 karena
+`METADATA_ENRICH_BUDGET_MS` 4,5 dtk. Respons itu sudah punya gambar, jadi lolos syarat
+`noImagesYet` dan **langsung di-cache CDN `s-maxage=600`**: grid bolong separuh disajikan ulang
+selama 10 menit.
+
+Itu gejala yang sama dengan keluhan awal (*"thumbnail hanya sebagian yang muncul"*), hanya saja
+penyebabnya sekarang cache CDN.
+
+**Perbaikan.** Respons `partial` yang baru terisi **kurang dari separuh** ikut dipersingkat
+(`s-maxage ≤ 60`). Setelah separuh terisi, cache normal dipakai lagi supaya CDN tidak terus-menerus
+membuang cache untuk judul yang memang tidak punya padanan di katalog mana pun.
+
+| Gambar terisi | `s-maxage` |
+| --- | --- |
+| 0/3 (belum ada) | ≤ 60 |
+| 1/3 (tipis) | ≤ 60 |
+| 2/3, 3/3 | 600 (normal) |
+
+**Verifikasi.** `npm test` **681 tes lulus**. `setCacheHeaders` kini diekspor sebagai
+`cacheHeadersFor` supaya perilakunya diuji dengan ANGKA (bukan pola regex), untuk empat keadaan
+0/1/2/3 gambar. Mutasi kembali ke syarat lama → tes gagal dengan pesan
+*"1/3 gambar (tipis) harus CDN pendek (dapat s-maxage=600)"*.
+
 ### Perubahan perilaku (9 Des 2026 — putaran ketiga puluh enam: kueri TVmaze tanpa penanda season)
 
 Satu judul donghua masih kosong meski datanya **ada** di TVmaze: `[Martial Universe] Wu Dong Qian

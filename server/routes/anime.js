@@ -179,6 +179,13 @@ export function readEpisode(value) {
  * Header cache CDN (Vercel) + browser. Hasil fallback/stale di-cache lebih singkat
  * supaya data asli segera muncul lagi begitu sumber pulih.
  */
+/** Diekspor untuk pengujian: nilai `s-maxage` menentukan berapa lama grid bolong disajikan CDN. */
+export function cacheHeadersFor(result, cdn) {
+    const store = new Map();
+    setCacheHeaders({ set: (k, v) => store.set(k, v) }, result, cdn);
+    return store.get('Cache-Control') || '';
+}
+
 function setCacheHeaders(res, result, cdn) {
     // Putaran 26: hasil yang kehilangan AnimeKu/Animeloverz (situs sempat gagal/rate limit)
     // jangan disimpan CDN — kalau tersimpan, Sub Indo "tidak terdeteksi" selama cache hidup.
@@ -202,12 +209,29 @@ function setCacheHeaders(res, result, cdn) {
      * respons di-cache normal — poster yang belum ketemu tetap dicari di latar dan cache
      * metadata yang menyimpannya, bukan cache CDN.
      */
-    const noImagesYet = Array.isArray(result?.data)
-        ? result.data.every((it) => !it?.image)
-        : Array.isArray(result?.data?.items) && result.data.items.every((it) => !it?.image);
+    const items = Array.isArray(result?.data)
+        ? result.data
+        : Array.isArray(result?.data?.items) ? result.data.items : [];
+    const noImagesYet = items.length > 0 && items.every((it) => !it?.image);
+    /*
+     * Putaran 37 — respons "TIPIS" juga tidak boleh dibekukan 10 menit.
+     *
+     * Respons dingin setelah deploy/cache kedaluwarsa hanya sempat mengisi sebagian judul
+     * (terukur di produksi: 7–8 dari 16, karena `METADATA_ENRICH_BUDGET_MS` 4,5 dtk). Dulu
+     * syaratnya hanya `noImagesYet`, sehingga respons yang SUDAH punya beberapa gambar
+     * langsung di-cache `s-maxage=600`. Akibatnya grid yang bolong separuh disajikan ulang
+     * selama 10 menit — persis keluhan "thumbnail hanya sebagian yang muncul", tetapi
+     * penyebabnya sekarang cache CDN, bukan pencarian poster.
+     *
+     * Sekarang respons `partial` yang baru terisi kurang dari separuh ikut dipersingkat.
+     * Setelah separuh terisi, cache normal tetap dipakai supaya CDN tidak terus-menerus
+     * membuang cache untuk judul yang memang tidak punya padanan di katalog mana pun.
+     */
+    const withImage = items.reduce((n, it) => n + (it?.image ? 1 : 0), 0);
+    const thin = items.length > 0 && withImage * 2 < items.length;
     const sMax = result.fallback || result.stale
         ? Math.min(120, cdn.cdnMaxAge)
-        : result.partial && noImagesYet ? Math.min(60, cdn.cdnMaxAge) : cdn.cdnMaxAge;
+        : result.partial && (noImagesYet || thin) ? Math.min(60, cdn.cdnMaxAge) : cdn.cdnMaxAge;
     res.set('Cache-Control', `public, max-age=${result.fallback || result.stale ? 0 : 60}, s-maxage=${sMax}, stale-while-revalidate=${cdn.cdnStale}`);
 }
 
