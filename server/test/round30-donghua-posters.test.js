@@ -38,6 +38,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { cacheHeadersFor } from '../routes/anime.js';
 import { createRegistry } from '../sources/index.js';
 import { createMetadata } from '../sources/metadata.js';
 import { TtlCache } from '../lib/cache.js';
@@ -467,16 +468,43 @@ test('round31: poster yang DITEMUKAN tetap di-cache 24 jam (bukan TTL miss)', as
     assert.ok(ttlMs >= 12 * 3600 * 1000, `poster berhasil harus di-cache panjang, dapat ${Math.round(ttlMs / 3600000)} jam`);
 });
 
-test('round31: katalog yang sebagian posternya kosong TIDAK dibekukan CDN 60 detik', () => {
+test('round31/37: cache CDN dibedakan menurut seberapa penuh poster sudah terisi', () => {
     /*
-     * `s-maxage=60` untuk semua respons `partial` membuat CDN menyajikan respons PERTAMA
+     * `s-maxage=60` untuk SEMUA respons `partial` membuat CDN menyajikan respons PERTAMA
      * (paling banyak kosong) berulang-ulang — poster yang terlihat jadi berubah-ubah.
-     * Yang boleh dipersingkat hanya respons yang belum punya gambar sama sekali.
+     *
+     * Putaran 31 mempersingkat hanya respons tanpa gambar sama sekali. Itu belum cukup:
+     * respons dingin di produksi terukur 7–8 dari 16 gambar, jadi sudah punya gambar dan
+     * langsung dibekukan `s-maxage=600` — grid bolong separuh disajikan 10 menit.
+     *
+     * Putaran 37 menambahkan syarat "tipis" (kurang dari separuh terisi). Tes ini mengunci
+     * TIGA keadaan, bukan pola kode, supaya perubahan berikutnya tidak lolos diam-diam.
      */
     const src = read('server/routes/anime.js');
     assert.match(src, /noImagesYet/, 'route harus membedakan "belum ada gambar" dari "sebagian kosong"');
-    assert.match(src, /result\.partial && noImagesYet/, 'hanya respons tanpa gambar yang dipersingkat');
+    assert.match(src, /thin/, 'route harus mempersingkat respons yang baru terisi kurang dari separuh');
     assert.doesNotMatch(src, /: result\.partial \? Math\.min\(60/, 'tidak boleh mempersingkat SEMUA respons partial');
+
+    // Perilaku sebenarnya, diuji lewat route nyata: 3 judul, 0/1/2 gambar.
+    const cases = [
+        { images: 0, label: '0/3 gambar (belum ada)' },
+        { images: 1, label: '1/3 gambar (tipis)' },
+        { images: 2, label: '2/3 gambar (sudah separuh lebih)' },
+        { images: 3, label: '3/3 gambar (lengkap)' },
+    ];
+    for (const { images, label } of cases) {
+        const items = Array.from({ length: 3 }, (_, i) => ({
+            title: `Judul ${i}`, slug: `s${i}`, source: 'animexin',
+            image: i < images ? `https://static.tvmaze.com/${i}.jpg` : null,
+        }));
+        const headers = cacheHeadersFor({ data: { items }, partial: true }, { cdnMaxAge: 600, cdnStale: 1800 });
+        const sMax = Number(/s-maxage=(\d+)/.exec(headers)?.[1]);
+        if (images * 2 < 3) {
+            assert.ok(sMax <= 60, `${label} harus CDN pendek (dapat s-maxage=${sMax})`);
+        } else {
+            assert.ok(sMax > 60, `${label} boleh CDN normal (dapat s-maxage=${sMax})`);
+        }
+    }
 });
 
 /* ------------------------------------------------------------------ */
