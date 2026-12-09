@@ -32,6 +32,10 @@ export function renderFooter(mount, { onApiStatus } = {}) {
                 <span class="social-link" aria-label="Twitter">${ICON_TWITTER}</span>
                 <span class="social-link" aria-label="Instagram">${ICON_INSTAGRAM}</span>
             </div>
+            <!-- Putaran 32: poster donghua dari TVmaze; lisensi CC BY-SA mewajibkan atribusi + tautan balik. -->
+            <div class="wm-credit wm-credit--source">
+                Poster sebagian judul dari <a href="https://www.tvmaze.com/" target="_blank" rel="noopener noreferrer">TVmaze</a> (CC BY-SA)
+            </div>
             <div class="wm-credit">${APP.name} &copy; ${APP.copyrightYear} — Developed with ${icon('heart', { cls: 'ic--heart', label: 'cinta' })} by <strong>${APP.credit}</strong></div>
         </div>
     </footer>`);

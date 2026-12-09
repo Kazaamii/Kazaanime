@@ -89,12 +89,20 @@ test('round30: AnimeXin tetap memblokir hotlink (tidak ada proxy/spoof Referer)'
 /* 2. AniList menjadi cadangan terakhir poster                         */
 /* ------------------------------------------------------------------ */
 
-test('round30: AniList dipakai paling akhir sebagai sumber poster', () => {
+test('round32: urutan sumber poster — sumber spesifik dulu, cadangan umum menutup sisanya', () => {
+    /*
+     * Putaran 32 menambahkan TVmaze sebagai cadangan TERAKHIR (setelah AniList). Alasannya:
+     * TVmaze memuat donghua yang tidak ada di katalog lain ("Dao Gui Yi Xian", "Xian Ni",
+     * "Wu Dong Qian Kun"), dokumentasinya mengizinkan hotlink ke CDN gambarnya, dan headernya
+     * sudah diperiksa (`Access-Control-Allow-Origin: *`, tanpa CORP). Sumber spesifik tetap
+     * didahulukan karena posternya lebih tepat (poster seri/situs, bukan poster TV).
+     */
     const cfg = read('server/config.js');
     const sources = /posterSources:\s*list\([^)]*\[([^\]]+)\]/.exec(cfg)?.[1] || '';
     const order = sources.split(',').map((s) => s.trim().replace(/['"]/g, '')).filter(Boolean);
-    assert.deepEqual(order, ['kitsu', 'bangumi', 'mangabaka', 'anilist'],
-        'urutan poster: sumber spesifik dulu, AniList menutup sisanya');
+    assert.deepEqual(order, ['kitsu', 'bangumi', 'mangabaka', 'anilist', 'tvmaze'],
+        'urutan poster: sumber spesifik dulu, lalu AniList, TVmaze menutup sisanya');
+    assert.equal(order.at(-1), 'tvmaze', 'TVmaze adalah cadangan terakhir');
 });
 
 test('round30: AniList hanya dipakai bila judulnya cocok PERSIS (bukan hasil teratas)', async () => {
@@ -459,4 +467,141 @@ test('round31: katalog yang sebagian posternya kosong TIDAK dibekukan CDN 60 det
     assert.match(src, /noImagesYet/, 'route harus membedakan "belum ada gambar" dari "sebagian kosong"');
     assert.match(src, /result\.partial && noImagesYet/, 'hanya respons tanpa gambar yang dipersingkat');
     assert.doesNotMatch(src, /: result\.partial \? Math\.min\(60/, 'tidak boleh mempersingkat SEMUA respons partial');
+});
+
+/* ------------------------------------------------------------------ */
+/* 7. Putaran 32 — TVmaze sebagai sumber poster pengganti              */
+/* ------------------------------------------------------------------ */
+
+/** Klien palsu dengan katalog TVmaze: nama show + AKA, persis seperti respons aslinya. */
+function tvmazeStub(shows) {
+    return (_net, opts) => ({
+        async json(url, o = {}) {
+            if (opts.source === 'kitsu') return { data: [] };
+            if (opts.source === 'bangumi') return { list: [] };
+            if (opts.source === 'mangabaka') return { data: [] };
+            if (opts.source === 'anilist') return { data: { Page: { media: [] } } };
+            if (opts.source === 'tvmaze') {
+                if (/\/akas$/.test(url)) {
+                    const id = Number(/\/shows\/(\d+)\/akas/.exec(url)?.[1]);
+                    const show = shows.find((x) => x.id === id);
+                    return (show?.akas || []).map((name) => ({ name }));
+                }
+                const q = decodeURIComponent(/[?&]q=([^&]*)/.exec(url)?.[1] || '').toLowerCase();
+                /*
+                 * TVmaze memakai pencarian fuzzy dan mengembalikan hasil relevan teratas — termasuk
+                 * saat kueri berupa judul Inggris yang HANYA ada di AKA ("Renegade Immortal" untuk
+                 * show "Xian Ni"). Stub menirukan itu: cocokkan kueri ke nama show ATAU AKA-nya.
+                 */
+                const norm = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9\u3400-\u9fff]+/g, '');
+                const nq = norm(q);
+                return shows
+                    .filter((x) => {
+                        const k = norm(x.name);
+                        return k.includes(nq) || nq.includes(k) || (x.akas || []).some((a) => norm(a).includes(nq) || nq.includes(norm(a)));
+                    })
+                    .map((x) => ({ show: { id: x.id, name: x.name, image: { medium: x.image, original: x.image } } }));
+            }
+            throw new Error('tak dikenal');
+        },
+    });
+}
+
+const TVMAZE_SHOWS = [
+    {
+        id: 96376,
+        name: 'Dao Gui Yi Xian',
+        image: 'https://static.tvmaze.com/uploads/images/original_untouched/656/1640094.jpg',
+        akas: ['Dao of the Bizarre Immortal', '道诡异仙'],
+    },
+    {
+        id: 71544,
+        name: 'Xian Ni',
+        image: 'https://static.tvmaze.com/uploads/images/original_untouched/478/1197358.jpg',
+        akas: ['Renegade Immortal', 'Immortal Rebellion'],
+    },
+];
+
+test('round32: TVmaze menemukan poster lewat AKA (judul Inggris beda dari nama show)', async () => {
+    /*
+     * "Renegade Immortal" TIDAK sama dengan nama show TVmaze-nya ("Xian Ni"). Hanya AKA yang
+     * menyelamatkan. Pencocokan tetap "judul harus persis sama" — bukan sekadar hasil teratas.
+     */
+    const m = createMetadata({ network: {}, createClient: tvmazeStub(TVMAZE_SHOWS), cache: new TtlCache() });
+    const hit = await m.lookupImage('Renegade Immortal');
+    assert.equal(hit?.provider, 'tvmaze');
+    assert.equal(hit.image, 'https://static.tvmaze.com/uploads/images/original_untouched/478/1197358.jpg');
+});
+
+test('round32: TVmaze mencocokkan judul Mandarin (CJK) juga', async () => {
+    const m = createMetadata({ network: {}, createClient: tvmazeStub(TVMAZE_SHOWS), cache: new TtlCache() });
+    const hit = await m.lookupImage('道诡异仙');
+    assert.equal(hit?.provider, 'tvmaze', 'judul Mandarin harus cocok lewat AKA CJK');
+});
+
+test('round32: TVmaze TIDAK memakai poster show yang judulnya tidak persis sama', async () => {
+    // Ini inti kebijakan: hasil teratas yang mirip tetapi beda judul HARUS ditolak.
+    const m = createMetadata({ network: {}, createClient: tvmazeStub(TVMAZE_SHOWS), cache: new TtlCache() });
+    const hit = await m.lookupImage('Dao of the Bizarre Immortal Season 5');
+    // Season 5 tidak ada AKA-nya → bentuk tanpa season dicoba, AKA "Dao of the Bizarre Immortal" cocok.
+    assert.equal(hit?.provider, 'tvmaze', 'bentuk tanpa penanda season tetap boleh cocok lewat AKA');
+    const miss = await m.lookupImage('Some Completely Different Show');
+    assert.equal(miss, null, 'judul yang tidak cocok persis → tidak ada poster');
+});
+
+test('round32: hanya CDN gambar TVmaze yang diterima (bukan host lain)', () => {
+    const src = read('server/sources/metadata.js');
+    assert.match(src, /static\\.tvmaze\\.com/, 'URL gambar dibatasi ke CDN TVmaze');
+    // Kebijakan hotlink tetap: dokumentasi TVmaze mengizinkan hotlink, jadi tidak ada proxy.
+    assert.doesNotMatch(src, /proxyImage/i);
+});
+
+test('round32: TVmaze gagal tidak membatalkan hasil "tidak ada poster"', async () => {
+    // Sama seperti AniList: kegagalan cadangan terakhir tidak boleh membuat rantai diulang tiap request.
+    let calls = 0;
+    const createClient = (_net, opts) => ({
+        async json(url, o = {}) {
+            if (opts.source === 'kitsu') return { data: [] };
+            if (opts.source === 'bangumi') return { list: [] };
+            if (opts.source === 'mangabaka') return { data: [] };
+            if (opts.source === 'anilist') return { data: { Page: { media: [] } } };
+            if (opts.source === 'tvmaze') {
+                calls += 1;
+                throw new SourceError('rate limit', { kind: 'rate_limited', source: 'tvmaze' });
+            }
+            throw new Error('tak dikenal');
+        },
+    });
+    const m = createMetadata({ network: {}, createClient, cache: new TtlCache() });
+    assert.equal(await m.lookupImage('Judul Tanpa Poster Sama Sekali'), null);
+    assert.equal(await m.lookupImage('Judul Tanpa Poster Sama Sekali'), null);
+    assert.equal(calls, 1, 'kegagalan tidak membuat rantai diulang tiap request');
+});
+
+/* ------------------------------------------------------------------ */
+/* 8. Putaran 32 — "remove saja": kartu tanpa poster tidak ditampilkan */
+/* ------------------------------------------------------------------ */
+
+test('round32: kartu sumber tanpa poster DILEWATI, bukan ditampilkan sebagai kotak kosong', async () => {
+    /*
+     * Instruksi pengguna: *"jika tidak bisa diperbaiki maka remove saja"*. Sumber statis
+     * (string) diperiksa karena `js/ui/card.js` adalah modul browser; perilakunya diuji
+     * langsung di DOM nyata lewat harness terpisah.
+     */
+    const src = read('js/ui/card.js');
+    assert.match(src, /export function visibleCards/, 'harus ada penyaring kartu yang tampil');
+    assert.match(src, /a && a\.image/, 'kartu tanpa gambar disaring');
+    // Daftar AniList/Kitsu tidak boleh ikut disaring (image selalu ada, tapi jangan bergantung).
+    assert.match(src, /variant !== 'source' && variant !== 'catalog'/, 'hanya varian data situs yang disaring');
+    // renderCards & appendCards sama-sama memakai penyaring.
+    const uses = (src.match(/cardsHTML\(visibleCards\(/g) || []).length;
+    assert.equal(uses, 2, 'renderCards dan appendCards sama-sama menyaring');
+    // Placeholder tetap ada sebagai cadangan untuk URL gambar yang gagal dimuat.
+    assert.match(src, /placeholderImage/, 'placeholder tetap dipakai bila URL gambar gagal');
+});
+
+test('round32: hitungan judul di panel memakai jumlah kartu yang tampil', () => {
+    const src = read('js/home.js');
+    assert.match(src, /visibleCount\(source\.items\)/, 'hitungan panel harus jumlah yang tampil');
+    assert.match(src, /visibleCount\(panel\.items\) > 0/, 'panel yang semua kartunya tersaring dianggap kosong');
 });

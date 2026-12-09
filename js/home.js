@@ -17,7 +17,7 @@
  */
 import { initLayout } from './ui/layout.js';
 import { createHeroSlider } from './ui/hero.js';
-import { renderCards, bindCardActions, syncBookmarkButtons, gridMessage } from './ui/card.js';
+import { renderCards, bindCardActions, syncBookmarkButtons, gridMessage, visibleCards } from './ui/card.js';
 import { renderSchedule, renderScheduleSkeleton } from './ui/schedule.js';
 import { setSectionNote } from './ui/notice.js';
 import { showSkeleton, skeletonCards } from './ui/skeleton.js';
@@ -665,6 +665,14 @@ function writeDonghuaCache(panels) {
     }
 }
 
+/**
+ * Jumlah kartu yang benar-benar tampil. Kartu sumber tanpa poster dilewati (putaran 32:
+ * "jika tidak bisa diperbaiki maka remove saja"), jadi hitungannya harus sama.
+ */
+function visibleCount(items) {
+    return visibleCards(items, 'source').length;
+}
+
 function setDonghuaNote(text, { retry = false } = {}) {
     if (!donghuaNote) return;
     if (!text) {
@@ -684,7 +692,8 @@ function setDonghuaNote(text, { retry = false } = {}) {
 /** Panel donghua satu situs: kepala ringkas + grid kartu dari katalog situs itu. */
 function renderDonghuaPanels(panels) {
     if (!donghuaSites) return;
-    const filled = panels.filter((panel) => panel.items.length);
+    // Panel yang semua kartunya tersaring (tidak ada poster) diperlakukan sebagai kosong.
+    const filled = panels.filter((panel) => visibleCount(panel.items) > 0);
     if (!filled.length) {
         donghuaSites.innerHTML = '';
         const failed = panels.some((panel) => panel.error);
@@ -700,7 +709,7 @@ function renderDonghuaPanels(panels) {
         <section class="subindo-source donghua-site" data-donghua-source="${source.id}">
             <div class="subindo-source-header">
                 <h3>${source.name}</h3>
-                <span class="subindo-source-count">${source.items.length} judul</span>
+                <span class="subindo-source-count">${visibleCount(source.items)} judul</span>
                 <a class="see-all subindo-source-more" href="${katalogUrl({ source: source.id, filter: 'donghua' })}">Lihat Semua ${icon('chevron-right')}</a>
             </div>
             <div class="anime-grid" data-donghua-grid="${source.id}" aria-busy="false"></div>

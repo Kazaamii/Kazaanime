@@ -204,6 +204,14 @@ export function createMetadata({ network, createClient, cache, config = METADATA
     const mangabaka = createClient(network, {
         source: 'mangabaka', allowedHosts: ['api.mangabaka.org'], robots: true, timeoutMs: config.timeoutMs, retries: 0, intervalMs: config.mangabaka.minIntervalMs,
     });
+    /*
+     * TVmaze — cadangan poster untuk donghua yang tidak ada di katalog lain (putaran 32).
+     * Dokumentasi resminya mengizinkan hotlink langsung ke CDN gambar mereka; header yang
+     * dikirim sudah diperiksa (`Access-Control-Allow-Origin: *`, tanpa CORP).
+     */
+    const tvmaze = createClient(network, {
+        source: 'tvmaze', allowedHosts: ['api.tvmaze.com'], robots: true, timeoutMs: config.timeoutMs, retries: 0, intervalMs: config.tvmaze.minIntervalMs,
+    });
 
     /** Poster Bangumi untuk judul Mandarin — hanya bila nama (asli / zh) cocok persis. */
     async function bangumiPoster(native, ctx) {
@@ -276,6 +284,60 @@ export function createMetadata({ network, createClient, cache, config = METADATA
             });
             const img = exact?.coverImage?.extraLarge || exact?.coverImage?.large || '';
             if (/^https:\/\/s4\.anilist\.co\//.test(img)) return img;
+        }
+        return null;
+    }
+
+    /**
+     * Poster TVmaze — cadangan terakhir untuk donghua (putaran 32, 9 Des 2026).
+     *
+     * Pengguna: *"harus ganti dengan yang lain dan jika tidak bisa diperbaiki maka remove saja"*.
+     * TVmaze dipilih karena dokumentasinya MENYATAKAN boleh hotlink ke CDN gambar, dan headernya
+     * sudah diperiksa: `Access-Control-Allow-Origin: *`, tanpa `Cross-Origin-Resource-Policy`.
+     * Katalognya juga kuat di donghua: "Dao Gui Yi Xian" (Dao of the Bizarre Immortal),
+     * "Xian Ni" (Renegade Immortal), "Wu Dong Qian Kun".
+     *
+     * Pencocokan tetap KETAT: nama TVmaze, AKA, atau judul Mandarin harus sama persis dengan
+     * salah satu kunci kandidat. Untuk judul yang namanya berbeda jauh (mis. "Renegade Immortal"
+     * vs show "Xian Ni"), AKA yang menyelamatkan — bukan tebakan "hasil teratas".
+     */
+    async function tvmazePoster(titles, keys, baseKeys, ctx) {
+        const seen = new Set();
+        const queries = [];
+        for (const t of titles) {
+            const q = cleanText(t).slice(0, 60);
+            if (q && !seen.has(q)) {
+                seen.add(q);
+                queries.push(q);
+            }
+        }
+        for (const q of queries.slice(0, 2)) {
+            let list;
+            try {
+                list = await tvmaze.json(`/search/shows?q=${encodeURIComponent(q)}`, ctx);
+            } catch (err) {
+                if (isAbort(err)) throw err;
+                continue; // satu kueri gagal ≠ poster tidak ada
+            }
+            const shows = (Array.isArray(list) ? list : []).map((x) => x?.show).filter((x) => x && x.image);
+            for (const show of shows.slice(0, 5)) {
+                const names = [show.name].filter(Boolean);
+                // AKA memuat judul Inggris/Mandarin resmi; hanya diambil bila nama belum cocok.
+                if (!names.some((n) => keys.has(titleKey(n)))) {
+                    try {
+                        const akas = await tvmaze.json(`/shows/${encodeURIComponent(show.id)}/akas`, ctx);
+                        for (const aka of Array.isArray(akas) ? akas : []) if (aka?.name) names.push(aka.name);
+                    } catch (err) {
+                        if (isAbort(err)) throw err;
+                    }
+                }
+                // `baseKeys` menangani "Judul Season N" → "Judul" (sama seperti sumber poster lain).
+                const hit = names.some((n) => keys.has(titleKey(n)) || baseKeys.has(titleKey(n)) || keys.has(cjkKey(n)));
+                if (!hit) continue;
+                const img = show.image?.original || show.image?.medium || '';
+                // Hanya CDN gambar TVmaze; jangan meneruskan URL host lain.
+                if (/^https:\/\/static\.tvmaze\.com\//.test(img)) return img;
+            }
         }
         return null;
     }
@@ -536,6 +598,22 @@ export function createMetadata({ network, createClient, cache, config = METADATA
                         { get: () => null, set: () => { lastResortFailed = true; } },
                     );
                     if (img) return { image: img, banner: null, provider: 'anilist' };
+                }
+                /*
+                 * Putaran 32 — TVmaze menutup sisa yang tidak ada di AniList.
+                 *
+                 * Pengguna: *"harus ganti dengan yang lain dan jika tidak bisa diperbaiki maka
+                 * remove saja"*. TVmaze dokumentasinya mengizinkan hotlink langsung ke CDN
+                 * gambarnya, dan katalognya memuat donghua yang tidak ada di sumber lain
+                 * ("Dao Gui Yi Xian", "Xian Ni", "Wu Dong Qian Kun"). Kegagalan di sini diperlakukan
+                 * sama seperti AniList: tidak membatalkan hasil, hanya menandai "belum pasti".
+                 */
+                if (posterSources.has('tvmaze')) {
+                    const img = await quiet(
+                        () => tvmazePoster([t, main, alt, core, native].filter(Boolean), fullKeys, baseKeys, ctx),
+                        { get: () => null, set: () => { lastResortFailed = true; } },
+                    );
+                    if (img) return { image: img, banner: null, provider: 'tvmaze' };
                 }
                 /*
                  * Ada sumber UTAMA yang gagal (bukan sekadar tidak ketemu) → jangan cache
