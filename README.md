@@ -1933,6 +1933,37 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
+### Perubahan perilaku (9 Des 2026 — putaran ketiga puluh delapan: panel tanpa poster tidak hilang diam-diam)
+
+Aturan *"jika tidak bisa diperbaiki maka remove saja"* diterapkan di dua tempat dengan **ukuran
+yang berbeda**:
+
+```js
+const filled  = panels.filter((panel) => visibleCount(panel.items) > 0);   // jumlah TAMPIL
+const missing = panels.filter((panel) => !panel.items.length);             // panjang MENTAH
+```
+
+Akibatnya sumber yang **semua** judulnya tanpa poster tidak dirender **dan** tidak disebut di
+catatan: `items.length` = 3 membuatnya dianggap "ada", padahal 0 kartu yang tampil. Panelnya lenyap
+tanpa penjelasan, sementara daftar sumber yang sama terlihat di halaman lain.
+
+**Perbaikan.** Kedua daftar kini memakai satu ukuran (`visibleCards().length`) lewat
+`summarizePanels()` di `js/ui/card.js`. Panel yang datanya ada tetapi seluruhnya tersaring disebut
+di catatan: *"N sumber berisi judul tanpa poster, jadi tidak ditampilkan."* Teks untuk panel yang
+gagal dimuat tetap sama.
+
+| Keadaan panel | Ditampilkan | Disebut di catatan |
+| --- | --- | --- |
+| 3 kartu, 3 berposter | ya | tidak |
+| 2 kartu, 1 berposter | ya (1 kartu) | tidak |
+| 3 kartu, 0 berposter | **tidak** | **ya** ← dulu hilang diam-diam |
+| gagal dimuat | tidak | ya |
+
+**Verifikasi.** `npm test` **683 tes lulus** (2 tes baru). Fungsi murni dipindah ke `js/ui/card.js`
+supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di Node, yang membuat
+aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
+gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
+
 ### Perubahan perilaku (9 Des 2026 — putaran ketiga puluh tujuh: respons "tipis" tidak dibekukan CDN)
 
 Setelah poster terisi 16/16, sisa masalahnya ada di **cache**, bukan di pencarian. Respons **dingin**

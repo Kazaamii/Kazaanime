@@ -67,7 +67,9 @@ test('donghua beranda: panel AnimeKu & Oploverz di atas grid metadata', () => {
 
     // Sumber yang gagal sebagian (metadata mati) tidak boleh tampak seperti "situs kosong".
     assert.match(read('js/api/sources.js'), /error: fromBackendError\(Array\.isArray\(json\.errors\) \? json\.errors\[0\] : null\)/);
-    assert.match(homeJs, /panel\.error \? `\$\{panel\.name\} gagal dimuat`/);
+    // Putaran 37: pesan ini pindah ke `summarizePanels` (js/ui/card.js) agar bisa diuji dengan
+    // angka, bukan pola. Teksnya tetap sama supaya pengguna tidak melihat perubahan.
+    assert.match(read('js/ui/card.js'), /\? `\$\{panel\.name\} gagal dimuat`/);
 
     assert.match(homeCss, /\.donghua-sites\{/);
     assert.match(homeCss, /\.donghua-note\{/);

@@ -139,6 +139,34 @@ export function visibleCards(list, variant) {
     return items.filter((a) => a && a.image);
 }
 
+/**
+ * Ringkas panel sumber menjadi dua daftar: yang PUNYA kartu tampil, dan yang perlu disebut
+ * di catatan. Keduanya memakai ukuran yang SAMA (`visibleCards`), yaitu jumlah kartu yang
+ * benar-benar tampil setelah kartu tanpa poster dibuang.
+ *
+ * Bug yang diperbaiki (putaran 37): daftar "terisi" memakai `visibleCards().length` sedangkan
+ * daftar "hilang" memakai `panel.items.length` mentah. Sumber yang SEMUA judulnya tanpa poster
+ * jadi tidak dirender DAN tidak disebut di catatan — panelnya lenyap tanpa penjelasan, padahal
+ * pengguna melihat daftar sumber itu di tempat lain.
+ *
+ * @param {Array<{name: string, items?: any[], error?: any}>} panels
+ * @param {string} variant
+ */
+export function summarizePanels(panels, variant) {
+    const list = Array.isArray(panels) ? panels : [];
+    const count = (panel) => visibleCards(panel?.items, variant).length;
+    const filled = list.filter((panel) => count(panel) > 0);
+    const missing = list
+        .filter((panel) => count(panel) === 0)
+        .map((panel) => (panel?.error
+            ? `${panel.name} gagal dimuat`
+            : `Donghua ${panel.name} belum ada di katalognya`));
+    // Panel yang datanya ADA tetapi seluruhnya tersaring (tanpa poster).
+    const onlyFiltered = list.filter((panel) => Array.isArray(panel?.items)
+        && panel.items.length > 0 && count(panel) === 0).length;
+    return { filled, missing, onlyFiltered };
+}
+
 export function renderCards(grid, list, { variant = 'default', isBookmarked = () => false, episodeOf } = {}) {
     if (!grid) return;
     grid.innerHTML = cardsHTML(visibleCards(list, variant), { variant, isBookmarked, episodeOf });
