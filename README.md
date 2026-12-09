@@ -2010,7 +2010,9 @@ TVmaze 500 ms, anggaran 4500 ms):
 
 Di produksi (`/api/anime/browse?source=animexin&filter=donghua`, 16 judul): permintaan **dingin**
 memberi ~7–8/16 karena anggaran 4,5 dtk belum cukup untuk semua judul, lalu **hangat 11–12/16**
-tergantung isi cache — TVmaze menyumbang **5–7 poster** di antaranya. `Dao of the Bizarre Immortal`
+tergantung isi cache — TVmaze menyumbang **5–7 poster** di antaranya. Setelah perbaikan kueri
+putaran 36 (lihat bagian itu), verifikasi produksi `2026-12-09T11:41Z` mencapai **16/16** dengan
+**7 poster dari TVmaze** dan **0 kartu kosong**. `Dao of the Bizarre Immortal`
 akhirnya tampil setelah bertahan empat percobaan, dan `Against the Sky Supreme` ikut terisi.
 
 Judul yang tetap tanpa padanan di katalog mana pun (`Swallowed Star Season 5`, `Gu An [One Slash to
