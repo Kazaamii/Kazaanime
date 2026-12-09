@@ -1959,6 +1959,13 @@ membuang cache untuk judul yang memang tidak punya padanan di katalog mana pun.
 0/1/2/3 gambar. Mutasi kembali ke syarat lama → tes gagal dengan pesan
 *"1/3 gambar (tipis) harus CDN pendek (dapat s-maxage=600)"*.
 
+**Hasil di produksi setelah deploy** (`2026-12-09T12:18Z`, ±45 dtk setelah permintaan pertama):
+**14/16 berposter** dengan **5 dari TVmaze**, dan sisa 2 (`Spirit Cage: No Regrets`,
+`Gu An [One Slash to the Heavens]`) hilang dari grid lewat `visibleCards()`. Angka ini dicapai
+cepat karena respons tipis tidak lagi dibekukan 10 menit — sebelumnya grid bolong bertahan
+selama `s-maxage=600` sebelum sempat diperbaiki. Efek sampingnya, `Swallowed Star Season 5`
+yang sebelumnya kosong kini terisi dari TVmaze (`286/715165.jpg`).
+
 ### Perubahan perilaku (9 Des 2026 — putaran ketiga puluh enam: kueri TVmaze tanpa penanda season)
 
 Satu judul donghua masih kosong meski datanya **ada** di TVmaze: `[Martial Universe] Wu Dong Qian
