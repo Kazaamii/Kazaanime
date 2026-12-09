@@ -482,6 +482,15 @@ function tvmazeStub(shows) {
             if (opts.source === 'mangabaka') return { data: [] };
             if (opts.source === 'anilist') return { data: { Page: { media: [] } } };
             if (opts.source === 'tvmaze') {
+                /*
+                 * Regresi nyata: implementasi pertama memakai path relatif (`/search/shows`),
+                 * sedangkan klien jaringan butuh URL ABSOLUT — permintaan tidak pernah keluar,
+                 * sehingga TVmaze diam-diam tidak pernah dipakai di produksi. Stub ini menolak
+                 * URL relatif supaya kesalahan itu tidak lolos lagi.
+                 */
+                if (!/^https:\/\/api\.tvmaze\.com\//.test(url)) {
+                    throw new SourceError(`URL TVmaze harus absolut (dapat: ${url})`, { kind: 'config', source: 'tvmaze' });
+                }
                 if (/\/akas$/.test(url)) {
                     const id = Number(/\/shows\/(\d+)\/akas/.exec(url)?.[1]);
                     const show = shows.find((x) => x.id === id);
@@ -604,4 +613,34 @@ test('round32: hitungan judul di panel memakai jumlah kartu yang tampil', () => 
     const src = read('js/home.js');
     assert.match(src, /visibleCount\(source\.items\)/, 'hitungan panel harus jumlah yang tampil');
     assert.match(src, /visibleCount\(panel\.items\) > 0/, 'panel yang semua kartunya tersaring dianggap kosong');
+});
+
+test('round32: permintaan TVmaze memakai URL ABSOLUT (regresi path relatif)', async () => {
+    /*
+     * Bug nyata yang sempat lolos ke produksi: `tvmaze.json('/search/shows?...')` memakai path
+     * relatif, sedangkan klien jaringan memerlukan URL absolut. Akibatnya TVmaze tidak pernah
+     * benar-benar dipanggil dan poster tetap kosong. Dibuktikan dengan merekam URL yang dipakai.
+     */
+    const urls = [];
+    const createClient = (_net, opts) => ({
+        async json(url, o = {}) {
+            if (opts.source === 'kitsu') return { data: [] };
+            if (opts.source === 'bangumi') return { list: [] };
+            if (opts.source === 'mangabaka') return { data: [] };
+            if (opts.source === 'anilist') return { data: { Page: { media: [] } } };
+            if (opts.source === 'tvmaze') {
+                urls.push(url);
+                if (/\/akas$/.test(url)) return [{ name: 'Dao of the Bizarre Immortal' }];
+                return [{ show: { id: 96376, name: 'Dao Gui Yi Xian', image: { original: 'https://static.tvmaze.com/x.jpg' } } }];
+            }
+            throw new Error('tak dikenal');
+        },
+    });
+    const m = createMetadata({ network: {}, createClient, cache: new TtlCache() });
+    const hit = await m.lookupImage('Dao of the Bizarre Immortal');
+    assert.ok(urls.length > 0, 'TVmaze harus benar-benar dipanggil');
+    for (const u of urls) {
+        assert.match(u, /^https:\/\/api\.tvmaze\.com\//, `URL TVmaze harus absolut (dapat: ${u})`);
+    }
+    assert.equal(hit?.image, 'https://static.tvmaze.com/x.jpg');
 });
