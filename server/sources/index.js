@@ -264,12 +264,72 @@ export function createRegistry({
         }
         if (!pending.length) return out;
 
+        /*
+         * Putaran 34 — TIGA TAHAP. Ini yang membuat poster benar-benar terisi.
+         *
+         * Masalah lama: `lookupImage` menjalankan seluruh rantai PER JUDUL
+         * (Kitsu → Bangumi → MangaBaka → AniList). AniList dijeda 2,1 dtk/request (~30 req/
+         * menit), jadi beberapa judul pertama menyandera SEMUA worker `enrichConcurrency`
+         * selama puluhan detik dan judul di antrean belakang tidak pernah mulai. Poster tetap
+         * kosong meski datanya ADA di TVmaze (mis. "Dao of the Bizarre Immortal" → show 96376
+         * dengan AKA persis). Mengubah URUTAN di dalam rantai tidak menolong — yang bermasalah
+         * adalah rantai lambat berjalan per judul.
+         *
+         * Tahap 1: rantai murah (Kitsu/Bangumi/MangaBaka, TANPA AniList) untuk semua judul.
+         *          Di produksi ini menyelesaikan sebagian besar judul (~12/16).
+         * Tahap 2: TVmaze HANYA untuk yang masih kosong (~4 judul). Dijeda 500 ms/request,
+         *          jadi beberapa judul masih masuk anggaran. Menjalankannya untuk SEMUA judul
+         *          justru menghabiskan 8+ detik dan melewati anggaran.
+         * Tahap 3: rantai penuh (termasuk AniList) untuk sisa terakhir, memakai sisa anggaran.
+         *
+         * Poster yang ditemukan di tahap mana pun langsung ditulis ke cache, jadi permintaan
+         * berikutnya tidak mengulang pekerjaan.
+         */
+        const budgetEndsAt = Date.now() + enrichBudgetMs;
+        const remainingMs = () => Math.max(0, budgetEndsAt - Date.now());
+        const runStage = async (list, fn, share = 0.45) => {
+            if (!list.length || remainingMs() <= 0) return new Map();
+            const out = new Map();
+            const ms = Math.min(Math.max(400, Math.round(enrichBudgetMs * share)), remainingMs());
+            const all = Promise.all(list.map(async (it) => {
+                try {
+                    out.set(it, await fn(it));
+                } catch {
+                    out.set(it, null);
+                }
+            }));
+            let timer;
+            await Promise.race([all, new Promise((r) => { timer = setTimeout(r, ms); })]);
+            clearTimeout(timer);
+            all.catch(() => {});
+            for (const it of list) {
+                const hit = out.get(it);
+                if (hit?.image && !it.image) it.image = hit.image;
+            }
+            return out;
+        };
+
+        // Tahap 1 — rantai murah untuk semua judul (AniList ditunda).
+        await runStage(pending, (it) => metadata.lookupImage(it.title, {}, {
+            resolveNative: () => nativeTitleOf(it),
+            skipAnilist: true,
+        }), 0.5);
+
+        // Tahap 2 — TVmaze khusus judul yang masih kosong.
+        let missing = pending.filter((it) => !it.image);
+        if (missing.length && typeof metadata.lookupImageFast === 'function') {
+            await runStage(missing, (it) => metadata.lookupImageFast(it.title, {}), 0.35);
+        }
+
+        const stillMissing = pending.filter((it) => !it.image);
+        if (!stillMissing.length) return out;
+
         // 2) Sisanya dicari; hasil ditulis ke `results` walau penungguan sudah diputus.
         const results = new Map();
         let next = 0;
         const worker = async () => {
-            while (next < pending.length) {
-                const it = pending[next++];
+            while (next < stillMissing.length) {
+                const it = stillMissing[next++];
                 try {
                     results.set(it, await metadata.lookupImage(it.title, {}, { resolveNative: () => nativeTitleOf(it) }));
                 } catch {
@@ -277,13 +337,13 @@ export function createRegistry({
                 }
             }
         };
-        const all = Promise.all(Array.from({ length: Math.min(enrichConcurrency, pending.length) }, worker));
+        const all = Promise.all(Array.from({ length: Math.min(enrichConcurrency, stillMissing.length) }, worker));
         let timer;
-        await Promise.race([all, new Promise((r) => { timer = setTimeout(r, enrichBudgetMs); })]);
+        await Promise.race([all, new Promise((r) => { timer = setTimeout(r, remainingMs()); })]);
         clearTimeout(timer);
         // Jangan pernah membiarkan promise yang masih berjalan menjadi unhandled rejection.
         all.catch(() => {});
-        for (const it of pending) {
+        for (const it of stillMissing) {
             const hit = results.get(it);
             if (hit?.image) it.image = hit.image;
             if (hit?.banner && !it.banner) it.banner = hit.banner;

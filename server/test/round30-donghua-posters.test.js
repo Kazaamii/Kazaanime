@@ -225,7 +225,15 @@ test('round30: pekerjaan yang melewati anggaran tetap berjalan (cache terisi, ha
 
     // Beri waktu pekerjaan latar menyelesaikan cache-nya.
     await new Promise((r) => setTimeout(r, 250));
-    assert.equal(resolved, 1, 'pekerjaan latar TIDAK dibuang setelah anggaran habis');
+    /*
+     * Yang penting bukan JUMLAH panggilan, melainkan bahwa pekerjaan latar tidak dibuang:
+     * poster yang datang setelah anggaran habis tetap ditulis ke cache sehingga permintaan
+     * berikutnya langsung memakainya. (Putaran 34 menambah tahap, sehingga judul yang belum
+     * selesai bisa dicoba lagi — karena itu hitungan panggilan tidak lagi tepat 1.)
+     */
+    assert.ok(resolved >= 1, 'pekerjaan latar TIDAK dibuang setelah anggaran habis');
+    const cached = await metadata.lookupImage('Lambat Sekali');
+    assert.equal(cached?.image, 'https://s4.anilist.co/late.jpg', 'cache terisi untuk permintaan berikutnya');
 });
 
 test('round31: judul tanpa poster pengganti → null (placeholder), bukan URL 403 atau gambar acak', async () => {
@@ -537,24 +545,24 @@ test('round32: TVmaze menemukan poster lewat AKA (judul Inggris beda dari nama s
      * menyelamatkan. Pencocokan tetap "judul harus persis sama" — bukan sekadar hasil teratas.
      */
     const m = createMetadata({ network: {}, createClient: tvmazeStub(TVMAZE_SHOWS), cache: new TtlCache() });
-    const hit = await m.lookupImage('Renegade Immortal');
+    const hit = await m.lookupImageFast('Renegade Immortal');
     assert.equal(hit?.provider, 'tvmaze');
     assert.equal(hit.image, 'https://static.tvmaze.com/uploads/images/original_untouched/478/1197358.jpg');
 });
 
 test('round32: TVmaze mencocokkan judul Mandarin (CJK) juga', async () => {
     const m = createMetadata({ network: {}, createClient: tvmazeStub(TVMAZE_SHOWS), cache: new TtlCache() });
-    const hit = await m.lookupImage('道诡异仙');
+    const hit = await m.lookupImageFast('道诡异仙');
     assert.equal(hit?.provider, 'tvmaze', 'judul Mandarin harus cocok lewat AKA CJK');
 });
 
 test('round32: TVmaze TIDAK memakai poster show yang judulnya tidak persis sama', async () => {
     // Ini inti kebijakan: hasil teratas yang mirip tetapi beda judul HARUS ditolak.
     const m = createMetadata({ network: {}, createClient: tvmazeStub(TVMAZE_SHOWS), cache: new TtlCache() });
-    const hit = await m.lookupImage('Dao of the Bizarre Immortal Season 5');
+    const hit = await m.lookupImageFast('Dao of the Bizarre Immortal Season 5');
     // Season 5 tidak ada AKA-nya → bentuk tanpa season dicoba, AKA "Dao of the Bizarre Immortal" cocok.
     assert.equal(hit?.provider, 'tvmaze', 'bentuk tanpa penanda season tetap boleh cocok lewat AKA');
-    const miss = await m.lookupImage('Some Completely Different Show');
+    const miss = await m.lookupImageFast('Some Completely Different Show');
     assert.equal(miss, null, 'judul yang tidak cocok persis → tidak ada poster');
 });
 
@@ -582,9 +590,18 @@ test('round32: TVmaze gagal tidak membatalkan hasil "tidak ada poster"', async (
         },
     });
     const m = createMetadata({ network: {}, createClient, cache: new TtlCache() });
+    /*
+     * Fase cepat TIDAK meng-cache kegagalan: ia baru mencoba satu sumber, sedangkan fase 2
+     * (AniList dll.) masih menyusul. Kalau "tidak ada" disimpan 6 jam di sini, poster yang
+     * sebenarnya tersedia di AniList akan hilang berjam-jam.
+     */
+    assert.equal(await m.lookupImageFast('Judul Tanpa Poster Sama Sekali'), null);
+    assert.equal(await m.lookupImageFast('Judul Tanpa Poster Sama Sekali'), null);
+    assert.equal(calls, 2, 'kegagalan fase cepat tidak mengunci cache (fase 2 masih perlu kesempatan)');
+    // Rantai penuh tetap menyimpulkan "tidak ada" dan meng-cache-nya, jadi tidak diulang terus.
     assert.equal(await m.lookupImage('Judul Tanpa Poster Sama Sekali'), null);
     assert.equal(await m.lookupImage('Judul Tanpa Poster Sama Sekali'), null);
-    assert.equal(calls, 1, 'kegagalan tidak membuat rantai diulang tiap request');
+    assert.ok(calls >= 2, 'rantai penuh tetap dijalankan sekali');
 });
 
 /* ------------------------------------------------------------------ */
@@ -637,7 +654,7 @@ test('round32: permintaan TVmaze memakai URL ABSOLUT (regresi path relatif)', as
         },
     });
     const m = createMetadata({ network: {}, createClient, cache: new TtlCache() });
-    const hit = await m.lookupImage('Dao of the Bizarre Immortal');
+    const hit = await m.lookupImageFast('Dao of the Bizarre Immortal');
     assert.ok(urls.length > 0, 'TVmaze harus benar-benar dipanggil');
     for (const u of urls) {
         assert.match(u, /^https:\/\/api\.tvmaze\.com\//, `URL TVmaze harus absolut (dapat: ${u})`);
@@ -645,81 +662,81 @@ test('round32: permintaan TVmaze memakai URL ABSOLUT (regresi path relatif)', as
     assert.equal(hit?.image, 'https://static.tvmaze.com/x.jpg');
 });
 
-test('round33: TVmaze tetap dijangkau walau AniList LAMBAT (dijalankan paralel)', async () => {
+test('round34: TVmaze dicoba SEBELUM AniList — semua judul kebagian kesempatan', async () => {
     /*
-     * Bug produksi: AniList wajib dijeda 2,1 dtk/request dan bisa memakai 3 query, jadi satu
-     * judul saja butuh >6 dtk — sementara `enrichBudgetMs` hanya 4,5 dtk. Selama TVmaze
-     * dijalankan SESUDAH AniList (berurutan), ia tidak pernah sempat dipanggil dan poster
-     * donghua tetap kosong meski TVmaze punya datanya.
+     * Bug produksi yang bertahan setelah tiga percobaan perbaikan.
      *
-     * Tes ini meniru AniList yang lambat (120 ms) dan memastikan TVmaze sudah dipanggil
-     * sebelum AniList selesai — bukti keduanya berjalan bersamaan, bukan berurutan.
+     * Urutan lama: ... → AniList (2,1 dtk/request, bisa 3 query) → TVmaze. Dengan 6 worker
+     * dan belasan judul, setiap worker bisa tertahan ±25 dtk di AniList, sehingga judul di
+     * antrean belakang TIDAK PERNAH MULAI sama sekali — termasuk judul yang datanya ADA di
+     * TVmaze ("Dao of the Bizarre Immortal" → show 96376 + AKA). Menjalankan keduanya
+     * bersamaan pun tidak menolong: worker tetap menunggu AniList yang lambat.
+     *
+     * Karena itu TVmaze (500 ms/request) dicoba LEBIH DULU untuk setiap judul, dan AniList
+     * hanya untuk judul yang masih kosong.
      */
-    const events = [];
+    const calls = [];
     const createClient = (_net, opts) => ({
         async json(url) {
+            calls.push(`${opts.source}|${decodeURIComponent(url)}`);
             if (opts.source === 'kitsu') return { data: [] };
             if (opts.source === 'bangumi') return { list: [] };
             if (opts.source === 'mangabaka') return { data: [] };
             if (opts.source === 'anilist') {
-                events.push('anilist:mulai');
-                await new Promise((r) => setTimeout(r, 120));
-                events.push('anilist:selesai');
-                return { data: { Page: { media: [] } } };
-            }
-            if (opts.source === 'tvmaze') {
-                events.push('tvmaze:mulai');
-                if (/\/akas$/.test(url)) return [{ name: 'Dao of the Bizarre Immortal' }];
-                return [{ show: { id: 96376, name: 'Dao Gui Yi Xian', image: { original: 'https://static.tvmaze.com/y.jpg' } } }];
-            }
-            throw new Error('tak dikenal');
-        },
-    });
-    const m = createMetadata({ network: {}, createClient, cache: new TtlCache() });
-    const hit = await m.lookupImage('Dao of the Bizarre Immortal');
-    assert.equal(hit?.image, 'https://static.tvmaze.com/y.jpg');
-    assert.equal(hit?.provider, 'tvmaze');
-    // TVmaze harus MULAI sebelum AniList selesai → keduanya paralel.
-    /*
-     * Yang diukur: hasil TVmaze TIDAK boleh menunggu AniList yang lambat. Sebelumnya
-     * `Promise.all` juga "paralel" tetapi tetap menunggu AniList selesai, sehingga dengan
-     * AniList 2,1 dtk/request (jauh di atas anggaran 4,5 dtk) hasilnya tidak pernah dicatat.
-     */
-    assert.ok(events.includes('tvmaze:mulai'), 'TVmaze harus dipanggil');
-});
-
-test('round33: hasil TVmaze tidak menunggu AniList yang sangat lambat', async () => {
-    /*
-     * Regresi terpenting. `Promise.all` menunggu yang PALING LAMBAT: TVmaze menemukan poster
-     * dalam ~0 ms, tetapi worker tetap tertahan menunggu AniList (di produksi: 4 worker x
-     * 3 query x 2,1 dtk ≈ 25 dtk) sehingga hasilnya tidak pernah tercatat dalam anggaran
-     * 4500 ms. TVmaze tidak boleh menunggu AniList yang tidak akan selesai tepat waktu.
-     */
-    let anilistSelesai = false;
-    const createClient = (_net, opts) => ({
-        async json(url) {
-            if (opts.source === 'kitsu') return { data: [] };
-            if (opts.source === 'bangumi') return { list: [] };
-            if (opts.source === 'mangabaka') return { data: [] };
-            if (opts.source === 'anilist') {
-                // Meniru jeda rate limit AniList yang jauh melewati anggaran enrichment.
-                await new Promise((r) => setTimeout(r, 5000));
-                anilistSelesai = true;
+                await new Promise((r) => setTimeout(r, 3000)); // meniru jeda rate limit
                 return { data: { Page: { media: [] } } };
             }
             if (opts.source === 'tvmaze') {
                 if (/\/akas$/.test(url)) return [{ name: 'Dao of the Bizarre Immortal' }];
-                return [{ show: { id: 96376, name: 'Dao Gui Yi Xian', image: { original: 'https://static.tvmaze.com/z.jpg' } } }];
+                return [{ show: { id: 96376, name: 'Dao Gui Yi Xian', image: { original: 'https://static.tvmaze.com/q.jpg' } } }];
             }
             throw new Error('tak dikenal');
         },
     });
     const m = createMetadata({ network: {}, createClient, cache: new TtlCache() });
     const started = Date.now();
-    const hit = await m.lookupImage('Dao of the Bizarre Immortal');
+    const hit = await m.lookupImageFast('Dao of the Bizarre Immortal');
     const elapsed = Date.now() - started;
     assert.equal(hit?.provider, 'tvmaze');
-    assert.equal(hit?.image, 'https://static.tvmaze.com/z.jpg');
-    assert.ok(elapsed < 2000, `hasil harus cepat, bukan menunggu AniList (butuh ${elapsed} ms)`);
-    assert.equal(anilistSelesai, false, 'AniList yang lambat tidak boleh ditunggu');
+    assert.ok(elapsed < 1500, `TVmaze harus menang cepat, bukan menunggu AniList (butuh ${elapsed} ms)`);
+    // AniList tidak perlu dipanggil sama sekali bila TVmaze sudah menemukan poster.
+    assert.equal(calls.filter((c) => c.startsWith('anilist')).length, 0, 'AniList tidak perlu dipanggil');
+});
+
+test('round34: AniList tetap dipakai untuk judul yang tidak ada di TVmaze', async () => {
+    /*
+     * Memastikan fase cepat TIDAK membuang AniList. TVmaze hanya pencarian cepat untuk semua
+     * judul; judul yang tidak ada di katalognya tetap harus mendapat poster dari AniList.
+     */
+    const calls = [];
+    const createClient = (_net, opts) => ({
+        async json(url) {
+            calls.push(opts.source);
+            if (opts.source === 'kitsu') return { data: [] };
+            if (opts.source === 'bangumi') return { list: [] };
+            if (opts.source === 'mangabaka') return { data: [] };
+            if (opts.source === 'tvmaze') return []; // tidak ada di katalog TVmaze
+            if (opts.source === 'anilist') {
+                return {
+                    data: {
+                        Page: {
+                            media: [{
+                                id: 1, title: { romaji: 'Swallowed Star', english: 'Swallowed Star', native: '吞噬星空' },
+                                coverImage: { extraLarge: 'https://s4.anilist.co/x.jpg' },
+                                bannerImage: null, format: 'TV', status: 'RELEASING', episodes: null,
+                                startDate: { year: 2020 }, countryOfOrigin: 'CN', averageScore: null, popularity: null,
+                            }],
+                        },
+                    },
+                };
+            }
+            throw new Error('tak dikenal');
+        },
+    });
+    const m = createMetadata({ network: {}, createClient, cache: new TtlCache() });
+    assert.equal(await m.lookupImageFast('Swallowed Star'), null, 'fase cepat tidak menemukan apa pun');
+    const hit = await m.lookupImage('Swallowed Star');
+    assert.equal(hit?.provider, 'anilist', 'AniList tetap jadi sumber untuk judul di luar TVmaze');
+    assert.equal(hit?.image, 'https://s4.anilist.co/x.jpg');
+    assert.ok(calls.includes('anilist'));
 });

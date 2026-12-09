@@ -153,6 +153,19 @@ export function cjkKey(s) {
     return String(s || '').normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
 }
 
+/**
+ * TTL per nilai cache poster (putaran 31, dipakai juga oleh `lookupImageFast`):
+ *   poster ditemukan  → `metadataTtlMs` (24 jam)
+ *   tidak pasti       → `metadataMissTtlMs / 12` (30 menit), supaya poster yang tertahan
+ *                       rate limit tidak hilang berjam-jam
+ *   tidak ada, pasti  → `metadataMissTtlMs` (6 jam)
+ */
+function ttlForImage(v) {
+    if (v && v !== UNCERTAIN_MISS) return CACHE.metadataTtlMs;
+    if (v === UNCERTAIN_MISS) return Math.max(60000, Math.round(CACHE.metadataMissTtlMs / 12));
+    return CACHE.metadataMissTtlMs;
+}
+
 export function createMetadata({ network, createClient, cache, config = METADATA }) {
     const common = { robots: false, timeoutMs: config.timeoutMs, retries: 1 };
     const kitsu = createClient(network, { ...common, source: 'kitsu', allowedHosts: ['kitsu.app', 'kitsu.io'], intervalMs: config.kitsu.minIntervalMs });
@@ -385,43 +398,7 @@ export function createMetadata({ network, createClient, cache, config = METADATA
         throw combineErrors(errors, 'Semua API metadata sedang tidak bisa dihubungi.');
     }
 
-    /**
- * Jalankan beberapa pencarian poster bersamaan dan ambil hasil PERTAMA yang berisi gambar.
- *
- * Kenapa bukan `Promise.all`: `Promise.all` menunggu yang paling lambat. AniList dijeda
- * 2,1 dtk/request dan bisa 3 query, jadi satu judul bisa >6 dtk — melewati anggaran
- * enrichment 4,5 dtk sehingga TVmaze (0,3 dtk) tidak pernah sempat dicatat. Karena semua
- * sumber di sini bersifat CADANGAN, hasil tercepat yang berisi gambar sudah cukup.
- *
- * Semua promise tetap ditunggu sampai selesai agar error-nya tidak menjadi unhandled
- * rejection; promise yang kalah hanya diabaikan hasilnya.
- * @param {Array<() => Promise<{image: string, provider: string}|null>>} runs
- * @returns {Promise<{image: string, provider: string}|null>}
- */
-function firstImage(runs) {
-    const list = (runs || []).filter(Boolean);
-    if (!list.length) return Promise.resolve(null);
-    return new Promise((resolve) => {
-        let left = list.length;
-        let done = false;
-        for (const run of list) {
-            Promise.resolve()
-                .then(run)
-                .then((hit) => {
-                    if (!done && hit?.image) {
-                        done = true;
-                        resolve(hit);
-                    }
-                }, () => {})
-                .then(() => {
-                    left -= 1;
-                    if (!done && left === 0) resolve(null);
-                });
-        }
-    });
-}
-
-/** Hasil yang judulnya persis sama (kunci alfanumerik) dengan salah satu kandidat. */
+    /** Hasil yang judulnya persis sama (kunci alfanumerik) dengan salah satu kandidat. */
     function pickExact(items, keys) {
         return items.find((a) => [a.title, a.titleAlt].some((t) => t && keys.has(titleKey(t)))) || null;
     }
@@ -532,7 +509,69 @@ function firstImage(runs) {
             }
         },
 
-        async lookupImage(title, ctx = {}, { resolveNative } = {}) {
+        /**
+         * Putaran 34 — pencarian poster TAHAP CEPAT (TVmaze saja), untuk SEMUA judul lebih dulu.
+         *
+         * Kenapa dipisah dari `lookupImage`:
+         *
+         * AniList dijeda 2,1 dtk per request (~30 req/menit) dan bisa memakai 3 query. Dengan
+         * `enrichConcurrency` worker, beberapa judul pertama langsung menyandera SEMUA worker
+         * selama ±25 dtk; judul di antrean belakang tidak pernah mulai, sehingga posternya tetap
+         * kosong meski datanya ADA di TVmaze (mis. "Dao of the Bizarre Immortal" → show 96376
+         * dengan AKA persis). Memindahkan TVmaze ke ujung/depan rantai TIDAK cukup, karena
+         * rantai tetap berjalan per judul.
+         *
+         * Karena itu `withSafeImages` memakai dua fase:
+         *   fase 1 (ini): TVmaze untuk SEMUA judul — cepat (500 ms/request), tanpa batas ketat;
+         *   fase 2       : `lookupImage` (Kitsu→Bangumi→MangaBaka→AniList) hanya untuk sisanya.
+         * Hasil fase 1 ditulis ke cache yang sama, jadi tidak ada pekerjaan ganda.
+         *
+         * @param {string} title
+         * @param {object} [ctx]
+         * @returns {Promise<{image: string, provider: string}|null>}
+         */
+        async lookupImageFast(title, ctx = {}) {
+            if (!posterSources.has('tvmaze')) return null;
+            const t = cleanText(title);
+            if (!t) return null;
+            const key = `meta:img:${titleKey(t)}`;
+            /*
+             * `peek` mengembalikan ENTRI cache apa adanya (`{value, expires, ...}`), bukan nilainya.
+             * Jangan pakai `.image` di sini — nilai sebenarnya ada di `.value`.
+             */
+            const entry = cache.peek?.(key);
+            const cached = entry?.value;
+            if (cached && cached !== UNCERTAIN_MISS) return cached.image ? cached : null;
+            if (cached === UNCERTAIN_MISS) return null;
+            /*
+             * HANYA HIT YANG DISIMPAN.
+             *
+             * Fase cepat ini baru mencoba SATU sumber (TVmaze). Kalau kegagalannya ikut ditulis
+             * sebagai "tidak ada poster" dengan TTL 6 jam, fase 2 (Kitsu→Bangumi→MangaBaka→
+             * AniList) dan permintaan berikutnya akan membaca entri itu dan TIDAK PERNAH mencoba
+             * rantai lengkap — poster yang sebenarnya ada di AniList jadi hilang berjam-jam.
+             * Itu persis kelas bug "sebagian muncul, kadang hilang lagi" yang sedang diperbaiki.
+             */
+            const { main, alt } = bracketParts(t);
+            const leadBracket = /^\s*[[(]([^\])]+)[\])]\s*(.+)$/.exec(t);
+            const core = leadBracket ? cleanText(leadBracket[2]) : '';
+            const coreAlt = leadBracket ? cleanText(leadBracket[1]) : '';
+            const fullKeys = new Set([t, main, alt, core, coreAlt].filter(Boolean).map(titleKey));
+            const baseKeys = new Set([stripSeason(main), stripSeason(alt), stripSeason(core)].filter(Boolean).map(titleKey));
+            let img = null;
+            try {
+                img = await tvmazePoster([t, main, alt, core].filter(Boolean), fullKeys, baseKeys, ctx);
+            } catch (err) {
+                if (isAbort(err)) throw err;
+                return null; // gagal jaringan ≠ poster tidak ada; fase 2 masih menyusul
+            }
+            if (!img) return null;
+            const hit = { image: img, banner: null, provider: 'tvmaze' };
+            cache.set(key, hit, CACHE.metadataTtlMs);
+            return hit;
+        },
+
+        async lookupImage(title, ctx = {}, { resolveNative, skipAnilist = false } = {}) {
             const t = cleanText(title);
             if (!t) return null;
             const key = `meta:img:${titleKey(t)}`;
@@ -543,12 +582,8 @@ function firstImage(runs) {
              *   tidak pasti       → metadataMissTtlMs / 12 (30 menit), supaya poster yang tertahan
              *                       rate limit AniList tidak hilang berjam-jam
              */
-            const ttlFor = (v) => {
-                if (v && v !== UNCERTAIN_MISS) return CACHE.metadataTtlMs; // poster ditemukan
-                if (v === UNCERTAIN_MISS) return Math.max(60000, Math.round(CACHE.metadataMissTtlMs / 12));
-                return CACHE.metadataMissTtlMs; // tidak ada, dan itu pasti
-            };
-            const r = await cache.wrap(key, { ttl: ttlFor }, async () => {
+            const ttlFor = ttlForImage;
+            const produce = async () => {
                 const { main, alt } = bracketParts(t);
                 const base = stripSeason(main);
                 /*
@@ -634,40 +669,37 @@ function firstImage(runs) {
                  * AniList tetap menang bila keduanya menemukan poster (poster seri lebih
                  * spesifik daripada TVmaze).
                  */
+                /*
+                 * Putaran 34 — TVmaze DULU, AniList sesudahnya.
+                 *
+                 * Riwayat bug ini (supaya tidak diulang):
+                 *   1. Berurutan AniList → TVmaze: TVmaze tak pernah tercapai.
+                 *   2. `Promise.all`: tetap gagal — menunggu yang paling lambat (AniList).
+                 *   3. "Yang cepat menang" (`firstImage`): TVmaze memang menang bila ia
+                 *      MENEMUKAN poster, tetapi bila TVmaze nihil, worker tetap tertahan
+                 *      menunggu AniList ±25 dtk. Dengan 6 worker dan belasan judul, judul
+                 *      di antrean belakang tidak pernah mulai sama sekali → tetap kosong.
+                 *
+                 * TVmaze murah dan cepat (dijeda 300 ms, tanpa batas ketat) sedangkan AniList
+                 * dijeda 2,1 dtk/request. Jadi TVmaze dicoba LEBIH DULU untuk semua judul:
+                 * setiap judul mendapat kesempatan TVmaze di dalam anggaran, dan AniList baru
+                 * dipakai untuk yang masih kosong. AniList tetap berjalan (di latar) sehingga
+                 * cache-nya terisi untuk permintaan berikutnya.
+                 */
                 const hasAniList = posterSources.has('anilist');
-                const hasTvMaze = posterSources.has('tvmaze');
-                if (hasAniList || hasTvMaze) {
+                if (hasAniList && !skipAnilist) {
                     /*
-                     * Putaran 33 — CADANGAN TERAKHIR: yang cepat menang.
-                     *
-                     * Riwayat bug ini penting supaya tidak diulang:
-                     *   1. Berurutan (AniList lalu TVmaze) → TVmaze tak pernah tercapai.
-                     *   2. `Promise.all` → tetap gagal, karena Promise.all menunggu yang PALING
-                     *      LAMBAT. AniList wajib dijeda 2,1 dtk/request (~30 req/menit) dan bisa
-                     *      3 query; dengan 6 worker itu ≈25 dtk, jauh melewati `enrichBudgetMs`
-                     *      (4500 ms). TVmaze selesai 0,3 dtk tetapi hasilnya tidak pernah
-                     *      dicatat karena worker masih menunggu AniList.
-                     *
-                     * Karena itu: jalankan keduanya, lalu pakai gambar PERTAMA yang ditemukan.
-                     * Keduanya sama-sama cadangan, jadi tidak ada alasan menunggu yang lambat.
-                     * AniList tetap didahulukan bila KEDUANYA sudah selesai (poster seri lebih
-                     * spesifik daripada TVmaze).
+                     * Putaran 30: kegagalan di sini TIDAK boleh membatalkan hasil "tidak ada
+                     * poster". AniList membatasi ketat (~30 req/menit); kalau kegagalannya
+                     * dilempar, cache `null` tidak pernah ditulis, sehingga SETIAP permintaan
+                     * berikutnya mengulang seluruh rantai untuk judul yang sama — memperparah
+                     * rate limit dan memperlambat beranda.
                      */
-                    const img = await firstImage([
-                        hasAniList
-                            ? () => quiet(
-                                () => anilistPoster([t, main, alt, native, core].filter(Boolean), fullKeys, baseKeys, ctx),
-                                { get: () => null, set: () => { lastResortFailed = true; } },
-                            ).then((image) => (image ? { image, provider: 'anilist' } : null))
-                            : null,
-                        hasTvMaze
-                            ? () => quiet(
-                                () => tvmazePoster([t, main, alt, core, native].filter(Boolean), fullKeys, baseKeys, ctx),
-                                { get: () => null, set: () => { lastResortFailed = true; } },
-                            ).then((image) => (image ? { image, provider: 'tvmaze' } : null))
-                            : null,
-                    ].filter(Boolean));
-                    if (img) return { image: img.image, banner: null, provider: img.provider };
+                    const img = await quiet(
+                        () => anilistPoster([t, main, alt, native, core].filter(Boolean), fullKeys, baseKeys, ctx),
+                        { get: () => null, set: () => { lastResortFailed = true; } },
+                    );
+                    if (img) return { image: img, banner: null, provider: 'anilist' };
                 }
                 /*
                  * Ada sumber UTAMA yang gagal (bukan sekadar tidak ketemu) → jangan cache
@@ -680,7 +712,30 @@ function firstImage(runs) {
                  */
                 if (lastResortFailed) return UNCERTAIN_MISS;
                 return null;
-            });
+            };
+            /*
+             * Putaran 34 — `skipAnilist` dipakai `withSafeImages` untuk tahap cepat.
+             *
+             * Tahap cepat hanya memakai sumber yang murah (Kitsu/Bangumi/MangaBaka). Hasil
+             * "tidak ada" TIDAK boleh ditulis ke cache di sini: AniList belum dicoba, dan TTL
+             * miss 6 jam akan memblokir tahap berikutnya — poster yang sebenarnya tersedia
+             * hilang berjam-jam.
+             */
+            if (skipAnilist) {
+                /*
+                 * Tahap murah: HANYA HIT yang disimpan (TTL 24 jam). Miss → TTL 0 → tidak
+                 * ditulis, karena AniList belum dicoba dan TTL miss 6 jam akan memblokir tahap
+                 * berikutnya (poster yang sebenarnya ada hilang berjam-jam).
+                 *
+                 * Tetap lewat `cache.wrap` (bukan panggilan langsung) supaya dedup in-flight
+                 * bawaan tetap berlaku: kalau beberapa tahap meminta judul yang sama, hanya
+                 * SATU permintaan jaringan yang dijalankan.
+                 */
+                const w = await cache.wrap(key, { ttl: (v) => (v?.image ? CACHE.metadataTtlMs : 0) }, produce);
+                const v = w?.value;
+                return v && v !== UNCERTAIN_MISS && v.image ? v : null;
+            }
+            const r = await cache.wrap(key, { ttl: ttlFor }, produce);
             // Penanda "belum pasti" tidak boleh bocor ke pemanggil: tetap `null` (placeholder).
             return r.value === UNCERTAIN_MISS ? null : r.value;
         },

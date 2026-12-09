@@ -431,7 +431,11 @@ export const METADATA = Object.freeze({
      * menyatakan *"You are free to directly link (hotlink) to our image CDN"*, imagenya
      * dikirim dengan `Access-Control-Allow-Origin: *` dan TANPA `Cross-Origin-Resource-Policy`
      * (sudah diperiksa langsung). Lisensi data CC BY-SA → kredit "TVmaze" ditampilkan.
-     * Rate limit longgar (≥20 req/10 dtk), jadi jeda 300 ms aman.
+     * Rate limit dokumentasinya ≥20 request/10 detik (= 500 ms per request). Jeda 300 ms
+     * TERLALU RAPAT dan bisa memicu pembatasan, jadi dipakai 500 ms sesuai batas resmi.
+     * TVmaze kini dicoba SEBELUM AniList (putaran 34), jadi jeda ini ikut menentukan
+     * berapa judul yang selesai dalam anggaran — 500 ms masih jauh lebih murah daripada
+     * AniList (2,1 dtk/request).
      */
-    tvmaze: Object.freeze({ baseUrl: 'https://api.tvmaze.com', minIntervalMs: 300 }),
+    tvmaze: Object.freeze({ baseUrl: 'https://api.tvmaze.com', minIntervalMs: 500 }),
 });
