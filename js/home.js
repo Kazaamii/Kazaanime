@@ -17,7 +17,7 @@
  */
 import { initLayout } from './ui/layout.js';
 import { createHeroSlider } from './ui/hero.js';
-import { renderCards, bindCardActions, syncBookmarkButtons, gridMessage, visibleCards } from './ui/card.js';
+import { renderCards, bindCardActions, syncBookmarkButtons, gridMessage, visibleCards, summarizePanels } from './ui/card.js';
 import { renderSchedule, renderScheduleSkeleton } from './ui/schedule.js';
 import { setSectionNote } from './ui/notice.js';
 import { showSkeleton, skeletonCards } from './ui/skeleton.js';
@@ -693,7 +693,7 @@ function setDonghuaNote(text, { retry = false } = {}) {
 function renderDonghuaPanels(panels) {
     if (!donghuaSites) return;
     // Panel yang semua kartunya tersaring (tidak ada poster) diperlakukan sebagai kosong.
-    const filled = panels.filter((panel) => visibleCount(panel.items) > 0);
+    const { filled, missing, onlyFiltered } = summarizePanels(panels, 'source');
     if (!filled.length) {
         donghuaSites.innerHTML = '';
         const failed = panels.some((panel) => panel.error);
@@ -718,12 +718,14 @@ function renderDonghuaPanels(panels) {
         const grid = donghuaSites.querySelector(`[data-donghua-grid="${source.id}"]`);
         renderCards(grid, source.items, { variant: 'source', isBookmarked, episodeOf: latestEpisodeOf });
     });
-    const missing = panels
-        .filter((panel) => !panel.items.length)
-        .map((panel) => (panel.error ? `${panel.name} gagal dimuat` : `Donghua ${panel.name} belum ada di katalognya`));
     const note = missing.length
         ? `${missing.join(' · ')}. Daftar di bawah dari metadata AniList.`
-        : 'Donghua tayang dari katalog AnimeKu & Oploverz. Daftar di bawah dari metadata AniList sebagai pelengkap.';
+        : onlyFiltered
+            // Semua panel terisi, tetapi sebagian judulnya dibuang karena tanpa poster.
+            // Dulu keadaan ini jatuh ke kalimat "Donghua tayang dari katalog…" sehingga
+            // judul yang hilang tidak pernah dijelaskan.
+            ? `Donghua tayang dari katalog AnimeKu & Oploverz. ${onlyFiltered} sumber berisi judul tanpa poster, jadi tidak ditampilkan.`
+            : 'Donghua tayang dari katalog AnimeKu & Oploverz. Daftar di bawah dari metadata AniList sebagai pelengkap.';
     // Situs yang gagal tetap bisa dicoba lagi tanpa menunggu halaman dimuat ulang.
     setDonghuaNote(note, { retry: panels.some((panel) => panel.error && !panel.items.length) });
 }

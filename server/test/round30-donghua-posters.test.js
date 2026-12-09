@@ -39,6 +39,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { cacheHeadersFor } from '../routes/anime.js';
+import { summarizePanels } from '../../js/ui/card.js';
 import { createRegistry } from '../sources/index.js';
 import { createMetadata } from '../sources/metadata.js';
 import { TtlCache } from '../lib/cache.js';
@@ -659,7 +660,12 @@ test('round32: kartu sumber tanpa poster DILEWATI, bukan ditampilkan sebagai kot
 test('round32: hitungan judul di panel memakai jumlah kartu yang tampil', () => {
     const src = read('js/home.js');
     assert.match(src, /visibleCount\(source\.items\)/, 'hitungan panel harus jumlah yang tampil');
-    assert.match(src, /visibleCount\(panel\.items\) > 0/, 'panel yang semua kartunya tersaring dianggap kosong');
+    // Putaran 37: aturan "panel kosong" pindah ke `summarizePanels` di js/ui/card.js agar bisa
+    // diuji dengan ANGKA (lihat tes round37). home.js kini memanggilnya, bukan menghitung lokal.
+    assert.match(src, /summarizePanels\(panels, 'source'\)/, 'panel kosong ditentukan summarizePanels');
+    const card = read('js/ui/card.js');
+    assert.match(card, /visibleCards\(panel\?\.items, variant\)\.length/,
+        'panel yang semua kartunya tersaring dianggap kosong');
 });
 
 test('round32: permintaan TVmaze memakai URL ABSOLUT (regresi path relatif)', async () => {
@@ -920,4 +926,77 @@ test('round36: kueri tanpa-penanda-season TIDAK membuat poster judul lain terpak
     });
     const m = createMetadata({ network: {}, createClient, cache: new TtlCache() });
     assert.equal(await m.lookupImageFast('Wu Dong Qian Kun Season 7'), null, 'judul beda → tidak ada poster');
+});
+
+/* ------------------------------------------------------------------ */
+/* 9. Putaran 37 — panel yang seluruhnya tanpa poster tidak boleh     */
+/*    hilang diam-diam (tidak dirender DAN tidak disebut)             */
+/* ------------------------------------------------------------------ */
+
+test('round37: panel tanpa satu pun poster disebut, bukan hilang diam-diam', async () => {
+    /*
+     * Bug nyata: daftar "terisi" memakai jumlah kartu TAMPIL, sedangkan daftar "hilang"
+     * memakai `panel.items.length` mentah. Sumber yang semua judulnya tanpa poster karena
+     * itu tidak dirender — tetapi juga TIDAK muncul di catatan, karena `items.length` = 3
+     * dianggap "ada". Pengguna tidak pernah tahu sumber itu disembunyikan.
+     *
+     * Diuji dengan ANGKA lewat `summarizePanels` (dipindah ke `js/ui/card.js` supaya bisa
+     * diimpor tanpa DOM), bukan dengan mencocokkan pola kode seperti tes sebelumnya.
+     */
+    const withPoster = (n, name, extra = {}) => ({
+        name,
+        items: Array.from({ length: n }, (_, i) => ({ title: `${name} ${i}`, image: `https://x/${i}.jpg` })),
+        ...extra,
+    });
+    const noPoster = (n, name, extra = {}) => ({
+        name,
+        items: Array.from({ length: n }, (_, i) => ({ title: `${name} ${i}`, image: null })),
+        ...extra,
+    });
+
+    // (1) Satu panel terisi, satu panel seluruhnya tanpa poster.
+    {
+        const r = summarizePanels([withPoster(3, 'AnimeKu'), noPoster(2, 'Oploverz')], 'source');
+        assert.equal(r.filled.length, 1, 'hanya panel yang punya kartu tampil yang dirender');
+        assert.equal(r.onlyFiltered, 1, 'panel yang seluruhnya tersaring harus terhitung');
+        assert.deepEqual(r.missing, ['Donghua Oploverz belum ada di katalognya'],
+            'panel yang seluruhnya tanpa poster WAJIB disebut di catatan');
+    }
+
+    // (2) Panel tanpa poster karena GAGAL dimuat — pesannya beda, tetap harus disebut.
+    {
+        const r = summarizePanels([withPoster(2, 'AnimeKu'), noPoster(0, 'Oploverz', { error: { kind: 'timeout' } })], 'source');
+        assert.deepEqual(r.missing, ['Oploverz gagal dimuat']);
+        assert.equal(r.onlyFiltered, 0, 'panel yang benar-benar kosong bukan "tersaring"');
+    }
+
+    // (3) Sebagian judul tanpa poster: panel tetap tampil, dan jumlahnya yang tampil.
+    {
+        const mixed = { name: 'AnimeKu', items: [{ title: 'a', image: 'https://x/a.jpg' }, { title: 'b', image: null }] };
+        const r = summarizePanels([mixed], 'source');
+        assert.equal(r.filled.length, 1, 'panel dengan 1 dari 2 kartu berposter tetap tampil');
+        assert.deepEqual(r.missing, [], 'tidak ada panel yang hilang');
+        assert.equal(r.onlyFiltered, 0);
+    }
+
+    // (4) Semua panel terisi: tidak ada catatan "hilang" sama sekali.
+    {
+        const r = summarizePanels([withPoster(2, 'AnimeKu'), withPoster(1, 'Oploverz')], 'source');
+        assert.equal(r.filled.length, 2);
+        assert.deepEqual(r.missing, []);
+        assert.equal(r.onlyFiltered, 0);
+    }
+});
+
+test('round37: aturan "panel kosong" memakai ukuran kartu TAMPIL, bukan panjang data mentah', () => {
+    const src = read('js/ui/card.js');
+    // Fungsi harus memakai visibleCards untuk KEDUA daftar — bukan `items.length` mentah.
+    assert.match(src, /export function summarizePanels/);
+    assert.match(src, /const count = \(panel\) => visibleCards\(panel\?\.items, variant\)\.length/,
+        'kedua daftar harus memakai ukuran yang sama');
+    // home.js tidak boleh lagi menghitung `missing` dari panjang mentah.
+    const home = read('js/home.js');
+    assert.doesNotMatch(home, /\.filter\(\(panel\) => !panel\.items\.length\)/,
+        'daftar "hilang" tidak boleh dihitung dari items.length mentah');
+    assert.match(home, /summarizePanels\(panels, 'source'\)/);
 });
