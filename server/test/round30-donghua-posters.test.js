@@ -644,3 +644,44 @@ test('round32: permintaan TVmaze memakai URL ABSOLUT (regresi path relatif)', as
     }
     assert.equal(hit?.image, 'https://static.tvmaze.com/x.jpg');
 });
+
+test('round33: TVmaze tetap dijangkau walau AniList LAMBAT (dijalankan paralel)', async () => {
+    /*
+     * Bug produksi: AniList wajib dijeda 2,1 dtk/request dan bisa memakai 3 query, jadi satu
+     * judul saja butuh >6 dtk — sementara `enrichBudgetMs` hanya 4,5 dtk. Selama TVmaze
+     * dijalankan SESUDAH AniList (berurutan), ia tidak pernah sempat dipanggil dan poster
+     * donghua tetap kosong meski TVmaze punya datanya.
+     *
+     * Tes ini meniru AniList yang lambat (120 ms) dan memastikan TVmaze sudah dipanggil
+     * sebelum AniList selesai — bukti keduanya berjalan bersamaan, bukan berurutan.
+     */
+    const events = [];
+    const createClient = (_net, opts) => ({
+        async json(url) {
+            if (opts.source === 'kitsu') return { data: [] };
+            if (opts.source === 'bangumi') return { list: [] };
+            if (opts.source === 'mangabaka') return { data: [] };
+            if (opts.source === 'anilist') {
+                events.push('anilist:mulai');
+                await new Promise((r) => setTimeout(r, 120));
+                events.push('anilist:selesai');
+                return { data: { Page: { media: [] } } };
+            }
+            if (opts.source === 'tvmaze') {
+                events.push('tvmaze:mulai');
+                if (/\/akas$/.test(url)) return [{ name: 'Dao of the Bizarre Immortal' }];
+                return [{ show: { id: 96376, name: 'Dao Gui Yi Xian', image: { original: 'https://static.tvmaze.com/y.jpg' } } }];
+            }
+            throw new Error('tak dikenal');
+        },
+    });
+    const m = createMetadata({ network: {}, createClient, cache: new TtlCache() });
+    const hit = await m.lookupImage('Dao of the Bizarre Immortal');
+    assert.equal(hit?.image, 'https://static.tvmaze.com/y.jpg');
+    assert.equal(hit?.provider, 'tvmaze');
+    // TVmaze harus MULAI sebelum AniList selesai → keduanya paralel.
+    assert.ok(
+        events.indexOf('tvmaze:mulai') < events.indexOf('anilist:selesai'),
+        `TVmaze harus mulai sebelum AniList selesai (urutan: ${events.join(' → ')})`,
+    );
+});
