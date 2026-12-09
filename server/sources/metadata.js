@@ -314,7 +314,7 @@ export function createMetadata({ network, createClient, cache, config = METADATA
         for (const q of queries.slice(0, 2)) {
             let list;
             try {
-                list = await tvmaze.json(`/search/shows?q=${encodeURIComponent(q)}`, ctx);
+                list = await tvmaze.json(`${config.tvmaze.baseUrl}/search/shows?q=${encodeURIComponent(q)}`, ctx);
             } catch (err) {
                 if (isAbort(err)) throw err;
                 continue; // satu kueri gagal ≠ poster tidak ada
@@ -325,7 +325,7 @@ export function createMetadata({ network, createClient, cache, config = METADATA
                 // AKA memuat judul Inggris/Mandarin resmi; hanya diambil bila nama belum cocok.
                 if (!names.some((n) => keys.has(titleKey(n)))) {
                     try {
-                        const akas = await tvmaze.json(`/shows/${encodeURIComponent(show.id)}/akas`, ctx);
+                        const akas = await tvmaze.json(`${config.tvmaze.baseUrl}/shows/${encodeURIComponent(show.id)}/akas`, ctx);
                         for (const aka of Array.isArray(akas) ? akas : []) if (aka?.name) names.push(aka.name);
                     } catch (err) {
                         if (isAbort(err)) throw err;
