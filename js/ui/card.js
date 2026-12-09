@@ -117,16 +117,38 @@ const cardsHTML = (list, { variant, isBookmarked, episodeOf }) => String(html`${
  * @param {import('../api/normalize.js').Anime[]} list
  * @param {{variant?: string, isBookmarked?: (a) => boolean, episodeOf?: (a) => number}} [opts]
  */
+/**
+ * Putaran 32 — *"jika tidak bisa diperbaiki maka remove saja"*.
+ *
+ * Kartu tanpa poster membuang ruang dan terlihat seperti halaman rusak (kotak abu-abu
+ * berjejer). Untuk daftar yang berasal dari situs sumber, kartu seperti itu kini DILEWATI:
+ * lebih baik menampilkan 10 judul yang benar-benar punya poster daripada 15 dengan 5 kotak
+ * kosong. Judulnya tetap bisa ditemukan lewat pencarian & katalog situs.
+ *
+ * Hanya berlaku untuk `variant: 'source'/'catalog'` (data situs, poster berasal dari API
+ * metadata). Daftar AniList/Kitsu TIDAK terpengaruh: di sana `image` selalu terisi dan
+ * `placeholderImage` tetap dipakai sebagai cadangan bila URL gambar gagal dimuat.
+ *
+ * @param {import('../api/normalize.js').Anime[]} list
+ * @param {string} variant
+ * @returns {import('../api/normalize.js').Anime[]}
+ */
+export function visibleCards(list, variant) {
+    const items = Array.isArray(list) ? list : [];
+    if (variant !== 'source' && variant !== 'catalog') return items;
+    return items.filter((a) => a && a.image);
+}
+
 export function renderCards(grid, list, { variant = 'default', isBookmarked = () => false, episodeOf } = {}) {
     if (!grid) return;
-    grid.innerHTML = cardsHTML(list, { variant, isBookmarked, episodeOf });
+    grid.innerHTML = cardsHTML(visibleCards(list, variant), { variant, isBookmarked, episodeOf });
     grid.setAttribute('aria-busy', 'false');
 }
 
 /** Tambahkan kartu di akhir grid (untuk "Muat Lebih Banyak"). */
 export function appendCards(grid, list, { variant = 'default', isBookmarked = () => false, episodeOf } = {}) {
     if (!grid) return;
-    grid.insertAdjacentHTML('beforeend', cardsHTML(list, { variant, isBookmarked, episodeOf }));
+    grid.insertAdjacentHTML('beforeend', cardsHTML(visibleCards(list, variant), { variant, isBookmarked, episodeOf }));
 }
 
 /** Perbarui status tombol bookmark semua kartu yang tampil (tanpa render ulang). */

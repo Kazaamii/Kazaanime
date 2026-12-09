@@ -417,9 +417,21 @@ export const METADATA = Object.freeze({
      * jadi aman sebagai gambar kartu. Ditaruh paling akhir supaya gambar yang lebih spesifik
      * (poster seri dari situs sumber) tetap diprioritaskan.
      */
-    posterSources: list('METADATA_POSTER_SOURCES', ['kitsu', 'bangumi', 'mangabaka', 'anilist']).map((s) => s.toLowerCase()),
+    posterSources: list('METADATA_POSTER_SOURCES', ['kitsu', 'bangumi', 'mangabaka', 'anilist', 'tvmaze']).map((s) => s.toLowerCase()),
     kitsu: Object.freeze({ baseUrl: 'https://kitsu.app/api/edge', minIntervalMs: 200 }),
     bangumi: Object.freeze({ baseUrl: 'https://api.bgm.tv', minIntervalMs: 500 }),
     mangabaka: Object.freeze({ baseUrl: 'https://api.mangabaka.org/v1', minIntervalMs: 500 }),
     anilist: Object.freeze({ baseUrl: 'https://graphql.anilist.co', minIntervalMs: 2100 }),     // batas 30 req/menit (mode terdegradasi)
+    /*
+     * Putaran 32 — TVmaze sebagai sumber poster CADANGAN terakhir.
+     *
+     * Katalognya justru kuat di donghua yang tidak ada di Kitsu/Bangumi/MangaBaka/AniList
+     * (mis. "Dao Gui Yi Xian" untuk Dao of the Bizarre Immortal, "Xian Ni" untuk Renegade
+     * Immortal, "Wu Dong Qian Kun"). Penting untuk kebijakan hotlink: dokumentasi resminya
+     * menyatakan *"You are free to directly link (hotlink) to our image CDN"*, imagenya
+     * dikirim dengan `Access-Control-Allow-Origin: *` dan TANPA `Cross-Origin-Resource-Policy`
+     * (sudah diperiksa langsung). Lisensi data CC BY-SA → kredit "TVmaze" ditampilkan.
+     * Rate limit longgar (≥20 req/10 dtk), jadi jeda 300 ms aman.
+     */
+    tvmaze: Object.freeze({ baseUrl: 'https://api.tvmaze.com', minIntervalMs: 300 }),
 });

@@ -1933,6 +1933,44 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
+### Perubahan perilaku (9 Des 2026 — putaran ketiga puluh dua: sumber poster pengganti + hapus yang kosong)
+
+Permintaan pengguna: *"harus ganti dengan yang lain dan jika tidak bisa diperbaiki maka remove saja"*.
+
+Kebijakan situs sumber **tidak dilonggarkan**. Yang diubah: sumber poster pengganti diperluas, lalu
+kartu yang tetap tidak punya poster **dihapus** dari grid (bukan ditampilkan sebagai kotak abu-abu).
+
+**Sumber baru: TVmaze.** Dipilih karena memenuhi semua syarat, bukan sekadar "ada API":
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| Dokumentasi resmi | *"You are free to directly link (hotlink) to our image CDN"* — hotlink **diizinkan eksplisit** |
+| Header gambar (`static.tvmaze.com`) | `HTTP 200`, `Access-Control-Allow-Origin: *`, **tanpa** `Cross-Origin-Resource-Policy` |
+| Lisensi data | CC BY-SA → atribusi + tautan balik ditampilkan di footer |
+| robots.txt | Hanya `/stats`, `/offer`, `/users/*/followed`, `/users/*/watched` yang dilarang |
+| Rate limit | ≥ 20 permintaan / 10 detik (jeda klien 300 ms) |
+
+TVmaze ditaruh **paling akhir** (setelah AniList) karena poster Kitsu/Bangumi bersifat spesifik
+seri, sedangkan TVmaze memuat donghua yang tidak ada di katalog lain. Pencocokan tetap **ketat**:
+nama show, **AKA**, atau judul Mandarin harus sama persis — inilah yang membuat
+`"Renegade Immortal"` cocok ke show **`"Xian Ni"`** dan `"Dao of the Bizarre Immortal"` ke
+**`"Dao Gui Yi Xian"`**. Tidak ada tebakan "hasil teratas".
+
+**Hasil pada 5 judul yang sebelumnya kosong: 5/5 kini berposter** (`Dao of the Bizarre Immortal`,
+`Beyond Time's Gaze`, `A Good Day to Ascend`, `Renegade Immortal`, `[Martial Universe] Wu Dong
+Qian Kun Season 7`).
+
+**Bagian "remove".** Kartu tanpa poster **tidak dirender** untuk daftar dari situs sumber
+(`variant: 'source' | 'catalog'`) — `visibleCards()` menyaringnya di `renderCards` **dan**
+`appendCards`, dan hitungan "N judul" di panel memakai jumlah yang benar-benar tampil. Daftar
+AniList/Kitsu **tidak** terpengaruh, dan `placeholderImage` tetap dipakai sebagai cadangan bila
+URL gambar gagal dimuat (koneksi lambat/blokir).
+
+**Verifikasi.** `npm test` **674 tes lulus** (7 tes baru). Uji mutasi: mematikan TVmaze di rantai →
+**4 tes gagal**; menghapus penyaringan kartu → 1 tes gagal; pulih → hijau. Bukti DOM: 3 item → 2
+kartu (yang tanpa poster tidak dirender), daftar AniList tetap 3. Audit halaman: 5/5 HTML bersih,
+6/6 pemeriksaan render lulus.
+
 ### Perubahan perilaku (8 Des 2026 — putaran ketiga puluh satu: "masih blank beberapa")
 
 Lanjutan putaran 30. Setelah perbaikannya ter-deploy, pengguna mengirim tangkapan layar: **11 dari
