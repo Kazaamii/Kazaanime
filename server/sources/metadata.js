@@ -584,20 +584,41 @@ export function createMetadata({ network, createClient, cache, config = METADATA
                  * Ditaruh paling akhir karena Kitsu/Bangumi memberi gambar yang lebih spesifik
                  * (poster seri/situs) dan lebih murah; AniList hanya menutup sisa yang kosong.
                  */
-                if (posterSources.has('anilist')) {
+                /*
+                 * Putaran 33 — AniList dan TVmaze dijalankan PARALEL.
+                 *
+                 * Sebelumnya keduanya berurutan (AniList dulu, TVmaze sesudahnya). Itu tidak
+                 * pernah berhasil di produksi: AniList wajib dijeda 2,1 dtk per request
+                 * (~30 req/menit) dan bisa memakai 3 query, sehingga satu judul saja butuh
+                 * >6 dtk. `enrichBudgetMs` hanya 4,5 dtk, jadi TVmaze di ujung rantai TIDAK
+                 * PERNAH sempat dipanggil — persis gejala "poster tetap kosong padahal TVmaze
+                 * punya datanya". Keduanya sama-sama cadangan, jadi tidak ada alasan AniList
+                 * harus selesai dulu; menunggu bersamaan membuat TVmaze terjangkau anggaran.
+                 *
+                 * AniList tetap menang bila keduanya menemukan poster (poster seri lebih
+                 * spesifik daripada TVmaze).
+                 */
+                const hasAniList = posterSources.has('anilist');
+                const hasTvMaze = posterSources.has('tvmaze');
+                if (hasAniList || hasTvMaze) {
                     /*
                      * Putaran 30: kegagalan di sini TIDAK boleh membatalkan hasil "tidak ada
-                     * poster". AniList membatasi ketat (~30 req/menit) dan berperan sebagai
-                     * cadangan terakhir; kalau kegagalannya dilempar, cache `null` tidak pernah
-                     * ditulis, sehingga SETIAP permintaan berikutnya mengulang seluruh rantai
-                     * (Kitsu + Bangumi + MangaBaka + AniList) untuk judul yang sama — memperparah
-                     * rate limit dan memperlambat beranda. Cukup catat kegagalan sumber utama.
+                     * poster". AniList membatasi ketat (~30 req/menit); kalau kegagalannya
+                     * dilempar, cache `null` tidak pernah ditulis, sehingga SETIAP permintaan
+                     * berikutnya mengulang seluruh rantai untuk judul yang sama — memperparah
+                     * rate limit dan memperlambat beranda.
                      */
-                    const img = await quiet(
-                        () => anilistPoster([t, main, alt, native, core].filter(Boolean), fullKeys, baseKeys, ctx),
-                        { get: () => null, set: () => { lastResortFailed = true; } },
-                    );
-                    if (img) return { image: img, banner: null, provider: 'anilist' };
+                    const lastResort = async (run) => quiet(run, { get: () => null, set: () => { lastResortFailed = true; } });
+                    const [anilistImg, tvmazeImg] = await Promise.all([
+                        hasAniList
+                            ? lastResort(() => anilistPoster([t, main, alt, native, core].filter(Boolean), fullKeys, baseKeys, ctx))
+                            : null,
+                        hasTvMaze
+                            ? lastResort(() => tvmazePoster([t, main, alt, core, native].filter(Boolean), fullKeys, baseKeys, ctx))
+                            : null,
+                    ]);
+                    if (anilistImg) return { image: anilistImg, banner: null, provider: 'anilist' };
+                    if (tvmazeImg) return { image: tvmazeImg, banner: null, provider: 'tvmaze' };
                 }
                 /*
                  * Putaran 32 — TVmaze menutup sisa yang tidak ada di AniList.
@@ -608,13 +629,6 @@ export function createMetadata({ network, createClient, cache, config = METADATA
                  * ("Dao Gui Yi Xian", "Xian Ni", "Wu Dong Qian Kun"). Kegagalan di sini diperlakukan
                  * sama seperti AniList: tidak membatalkan hasil, hanya menandai "belum pasti".
                  */
-                if (posterSources.has('tvmaze')) {
-                    const img = await quiet(
-                        () => tvmazePoster([t, main, alt, core, native].filter(Boolean), fullKeys, baseKeys, ctx),
-                        { get: () => null, set: () => { lastResortFailed = true; } },
-                    );
-                    if (img) return { image: img, banner: null, provider: 'tvmaze' };
-                }
                 /*
                  * Ada sumber UTAMA yang gagal (bukan sekadar tidak ketemu) → jangan cache
                  * "tidak ada poster" 6 jam, supaya percobaan berikutnya masih bisa menemukannya.
