@@ -315,10 +315,32 @@ export function createRegistry({
             skipAnilist: true,
         }), 0.5);
 
-        // Tahap 2 — TVmaze khusus judul yang masih kosong.
-        let missing = pending.filter((it) => !it.image);
-        if (missing.length && typeof metadata.lookupImageFast === 'function') {
-            await runStage(missing, (it) => metadata.lookupImageFast(it.title, {}), 0.35);
+        /*
+         * Tahap 2 — judul yang masih kosong: TVmaze dan rantai penuh (AniList) dijalankan
+         * BERSAMAAN, dan yang menemukan poster lebih dulu dipakai.
+         *
+         * Kenapa bersamaan: AniList dijeda 2,1 dtk/request, sehingga kalau dijalankan SESUDAH
+         * TVmaze ia hanya kebagian sisa anggaran (~0,7 dtk) dan tidak pernah selesai — judul
+         * yang tadinya terisi lewat AniList (Swallowed Star, Gu An) justru jadi kosong.
+         * Dengan dijalankan bersamaan, jeda AniList berjalan selama TVmaze bekerja; TVmaze
+         * menutup judul yang ada di katalognya, AniList menutup sisanya.
+         */
+        const missing = pending.filter((it) => !it.image);
+        if (missing.length) {
+            const hasFast = typeof metadata.lookupImageFast === 'function';
+            await runStage(missing, async (it) => {
+                const full = metadata.lookupImage(it.title, {}, { resolveNative: () => nativeTitleOf(it) });
+                if (!hasFast) return full;
+                const fast = metadata.lookupImageFast(it.title, {});
+                // firstHit: jangan menunggu yang kalah; keduanya sudah menulis cache sendiri.
+                return new Promise((resolve) => {
+                    let done = false;
+                    const settle = (v) => { if (!done && v?.image) { done = true; resolve(v); } };
+                    Promise.resolve(fast).then(settle, () => {});
+                    Promise.resolve(full).then(settle, () => {});
+                    Promise.allSettled([fast, full]).then(() => { if (!done) { done = true; resolve(null); } });
+                });
+            }, 0.5);
         }
 
         const stillMissing = pending.filter((it) => !it.image);
