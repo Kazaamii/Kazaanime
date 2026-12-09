@@ -1933,6 +1933,75 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
+### Perubahan perilaku (9 Des 2026 — putaran ketiga puluh tiga & empat: poster akhirnya benar-benar terisi)
+
+Sesudah putaran 32, TVmaze sudah terpasang dan tesnya hijau — tetapi **di produksi posternya tetap
+kosong**. Verifikasi produksi (`/api/anime/browse?source=animexin&filter=donghua`) menunjukkan
+**12/16** berposter dan **0 URL** `static.tvmaze.com`. Empat bug berlapis menutupi satu sama lain;
+masing-masing harus dibuka untuk menemukan yang berikutnya.
+
+| # | Bug | Gejala | Perbaikan |
+| --- | --- | --- | --- |
+| 1 | URL **relatif** (`tvmaze.json('/search/shows')`) | `TypeError: Invalid URL`; permintaan tak pernah keluar, dan kegagalannya ditelan `quiet()` | URL absolut `${config.tvmaze.baseUrl}/...` |
+| 2 | TVmaze dijalankan **sesudah** AniList | AniList dijeda 2,1 dtk/request melewati anggaran 4,5 dtk → TVmaze tak pernah tercapai | dijalankan bersamaan |
+| 3 | `Promise.all` menunggu yang **paling lambat** | TVmaze selesai 0,3 dtk, tetapi hasilnya tidak pernah dicatat karena worker masih menunggu AniList | "yang cepat menang" |
+| 4 | Rantai berjalan **per judul** | Beberapa judul menyandera semua worker; judul di antrean belakang tak pernah mulai | enrich **tiga tahap** |
+
+**Arsitektur akhir (`withSafeImages`, satu anggaran `METADATA_ENRICH_BUDGET_MS`):**
+
+1. **Tahap 1** — rantai murah (Kitsu → Bangumi → MangaBaka, **tanpa** AniList) untuk *semua* judul.
+2. **Tahap 2** — khusus judul yang masih kosong: **TVmaze dan rantai penuh (termasuk AniList)
+   dijalankan bersamaan**, lalu dipakai yang lebih dulu menemukan poster.
+3. **Tahap 3** — sisa anggaran untuk judul yang belum selesai.
+
+**Dua jebakan yang sempat terjadi dan penting untuk tidak diulang:**
+
+- Menjalankan TVmaze untuk **semua** judul. Jeda 500 ms/request × 16 judul ≈ 8 dtk — melebihi
+  anggaran dan justru mengosongkan judul yang tadinya terisi.
+- Menjalankan AniList **sesudah** TVmaze. AniList hanya kebagian sisa ~0,7 dtk, padahal jedanya
+  wajib 2,1 dtk, sehingga judul yang sebelumnya terisi lewat AniList (Swallowed Star S5, Gu An)
+  menjadi kosong.
+
+**Fungsi baru di `server/sources/metadata.js`:**
+
+- `lookupImageFast(title)` — khusus TVmaze, **hanya menyimpan hit** ke cache. Miss sengaja *tidak*
+  di-cache: TTL miss 6 jam akan memblokir tahap berikutnya dan menghilangkan poster berjam-jam.
+- `lookupImage(title, ctx, { skipAnilist: true })` — rantai murah untuk tahap 1, dengan perilaku
+  cache yang sama. Keduanya tetap lewat `cache.wrap` agar **dedup in-flight** berlaku (satu
+  permintaan jaringan per judul).
+
+**Hasil terukur** (simulasi produksi: 16 judul, 12 sudah ada di Kitsu, AniList 2,1 dtk/request,
+TVmaze 500 ms, anggaran 4500 ms):
+
+| Arsitektur | Poster | Dari TVmaze |
+| --- | --- | --- |
+| rantai lama (per judul) | 12/16 | 0 |
+| tiga tahap berurutan | 14/16 | 3 |
+| **tiga tahap, tahap 2 bersamaan** | **15/16** | **3** |
+
+Di produksi (`/api/anime/browse?source=animexin&filter=donghua`, 16 judul): permintaan **dingin**
+memberi ~7–8/16 karena anggaran 4,5 dtk belum cukup untuk semua judul, lalu **hangat 11–12/16**
+tergantung isi cache — TVmaze menyumbang **5–7 poster** di antaranya. `Dao of the Bizarre Immortal`
+akhirnya tampil setelah bertahan empat percobaan, dan `Against the Sky Supreme` ikut terisi.
+
+Judul yang tetap tanpa padanan di katalog mana pun (`Swallowed Star Season 5`, `Gu An [One Slash to
+the Heavens]`, `[Martial Universe] Wu Dong Qian Kun Season 7`, `A Record Of Mortal's Journey To
+Immortality New`, kadang `Spirit Cage: No Regrets`) **dihapus dari grid** oleh `visibleCards()`
+sesuai instruksi pengguna, bukan ditampilkan sebagai kotak kosong.
+
+**Kebijakan tidak berubah:** `imagePolicy: 'blocked'` untuk AnimeXin tetap utuh, tanpa proxy gambar
+dan tanpa spoof Referer. Kegagalan sumber cadangan tetap tidak membatalkan hasil.
+
+**Verifikasi.** `npm test` **678 tes lulus**. Mutasi yang diuji: mengembalikan URL relatif →
+**4 tes gagal** (persis seperti putaran 32). Bukti DOM: 16 item → **12 kartu dirender, 0 tanpa
+poster**.
+
+**Batas cakupan tes (jujur).** Urutan tahap 2 (bersamaan vs berurutan) **belum** bisa dibedakan
+oleh tes otomatis: mutasi mengubahnya menjadi berurutan tetap lulus 678/678, karena tes berjalan
+tanpa jeda jaringan sungguhan. Yang mengunci perilaku ini adalah pengukuran simulasi di tabel atas
+(15/16 vs 14/16). Kalau nanti ingin dikunci oleh tes, perlu stub yang meniru jeda rate limit
+AniList secara nyata (≥2 dtk) dan anggaran yang ketat.
+
 ### Perubahan perilaku (9 Des 2026 — putaran ketiga puluh dua: sumber poster pengganti + hapus yang kosong)
 
 Permintaan pengguna: *"harus ganti dengan yang lain dan jika tidak bisa diperbaiki maka remove saja"*.
@@ -1948,9 +2017,11 @@ kartu yang tetap tidak punya poster **dihapus** dari grid (bukan ditampilkan seb
 | Header gambar (`static.tvmaze.com`) | `HTTP 200`, `Access-Control-Allow-Origin: *`, **tanpa** `Cross-Origin-Resource-Policy` |
 | Lisensi data | CC BY-SA → atribusi + tautan balik ditampilkan di footer |
 | robots.txt | Hanya `/stats`, `/offer`, `/users/*/followed`, `/users/*/watched` yang dilarang |
-| Rate limit | ≥ 20 permintaan / 10 detik (jeda klien 300 ms) |
+| Rate limit | ≥ 20 permintaan / 10 detik → jeda klien **500 ms** (300 ms terlalu rapat) |
 
-TVmaze ditaruh **paling akhir** (setelah AniList) karena poster Kitsu/Bangumi bersifat spesifik
+Urutan di `METADATA_POSTER_SOURCES` masih menaruh TVmaze paling belakang, tetapi **urutan daftar
+itu tidak lagi menentukan kapan ia dipanggil** — sejak putaran 33/34 TVmaze dijalankan di tahap
+khusus (lihat bagian berikutnya). Poster Kitsu/Bangumi tetap diprioritaskan karena lebih spesifik
 seri, sedangkan TVmaze memuat donghua yang tidak ada di katalog lain. Pencocokan tetap **ketat**:
 nama show, **AKA**, atau judul Mandarin harus sama persis — inilah yang membuat
 `"Renegade Immortal"` cocok ke show **`"Xian Ni"`** dan `"Dao of the Bizarre Immortal"` ke
@@ -1966,10 +2037,10 @@ Qian Kun Season 7`).
 AniList/Kitsu **tidak** terpengaruh, dan `placeholderImage` tetap dipakai sebagai cadangan bila
 URL gambar gagal dimuat (koneksi lambat/blokir).
 
-**Verifikasi.** `npm test` **674 tes lulus** (7 tes baru). Uji mutasi: mematikan TVmaze di rantai →
-**4 tes gagal**; menghapus penyaringan kartu → 1 tes gagal; pulih → hijau. Bukti DOM: 3 item → 2
-kartu (yang tanpa poster tidak dirender), daftar AniList tetap 3. Audit halaman: 5/5 HTML bersih,
-6/6 pemeriksaan render lulus.
+**Verifikasi.** `npm test` **674 tes lulus** (7 tes baru) pada saat putaran ini. Uji mutasi:
+mematikan TVmaze di rantai → **4 tes gagal**; menghapus penyaringan kartu → 1 tes gagal; pulih →
+hijau. Bukti DOM: 3 item → 2 kartu (yang tanpa poster tidak dirender), daftar AniList tetap 3.
+Audit halaman: 5/5 HTML bersih, 6/6 pemeriksaan render lulus.
 
 ### Perubahan perilaku (8 Des 2026 — putaran ketiga puluh satu: "masih blank beberapa")
 
