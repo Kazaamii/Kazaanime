@@ -1933,6 +1933,35 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
+### Perubahan perilaku (9 Des 2026 — putaran ketiga puluh enam: kueri TVmaze tanpa penanda season)
+
+Satu judul donghua masih kosong meski datanya **ada** di TVmaze: `[Martial Universe] Wu Dong Qian
+Kun Season 7`. Ini bukan kegagalan pencocokan — `baseKeys` sudah memuat `wudongqiankun` — melainkan
+**kueri yang dikirim**.
+
+Katalog TVmaze tidak menamai seri per season (diverifikasi langsung ke API):
+
+| Kueri | Hasil |
+| --- | --- |
+| `Wu Dong Qian Kun Season 7` | `[]` — kosong |
+| `Wu Dong Qian Kun` | show **48793**, poster `488/1222032.jpg` |
+
+Kode lama hanya mencoba **dua** kueri pertama, dan keduanya berbentuk panjang:
+`[Martial Universe] Wu Dong Qian Kun Season 7` (tidak ada di TVmaze) lalu `Martial Universe`
+(judul **lain** — live-action). Bentuk yang sebenarnya cocok tidak pernah terkirim.
+
+**Perbaikan.** Bentuk **tanpa penanda season** (`stripSeason`) dikirim lebih dulu, baru bentuk
+panjang; batas kueri dinaikkan 2 → 3. Pencocokan **tidak** dilonggarkan: nama show, AKA, atau judul
+Mandarin tetap harus sama persis, jadi mencari dengan judul pendek tidak membuat poster judul lain
+ikut terpakai (ada tes khusus untuk itu).
+
+**Hasil terukur** dengan data TVmaze nyata: `[Martial Universe] Wu Dong Qian Kun Season 7` →
+poster `488/1222032.jpg`; `Wu Dong Qian Kun Season 7` → idem. Mutasi (kembali ke kueri panjang,
+batas 2) → **2/4 kosong**, persis gejala produksi.
+
+**Verifikasi.** `npm test` **681 tes lulus** (2 tes baru: kueri tanpa-season terkirim, dan judul
+mirip tidak memakai poster judul lain). Mutasi perilaku lama → 1 tes gagal.
+
 ### Perubahan perilaku (9 Des 2026 — putaran ketiga puluh tiga & empat: poster akhirnya benar-benar terisi)
 
 Sesudah putaran 32, TVmaze sudah terpasang dan tesnya hijau — tetapi **di produksi posternya tetap
@@ -1985,14 +2014,15 @@ tergantung isi cache — TVmaze menyumbang **5–7 poster** di antaranya. `Dao o
 akhirnya tampil setelah bertahan empat percobaan, dan `Against the Sky Supreme` ikut terisi.
 
 Judul yang tetap tanpa padanan di katalog mana pun (`Swallowed Star Season 5`, `Gu An [One Slash to
-the Heavens]`, `[Martial Universe] Wu Dong Qian Kun Season 7`, `A Record Of Mortal's Journey To
-Immortality New`, kadang `Spirit Cage: No Regrets`) **dihapus dari grid** oleh `visibleCards()`
-sesuai instruksi pengguna, bukan ditampilkan sebagai kotak kosong.
+the Heavens]`, `A Record Of Mortal's Journey To Immortality New`, kadang `Spirit Cage: No Regrets`)
+**dihapus dari grid** oleh `visibleCards()` sesuai instruksi pengguna, bukan ditampilkan sebagai
+kotak kosong. `[Martial Universe] Wu Dong Qian Kun Season 7` **tidak** termasuk di sini: padanannya
+ada di TVmaze (show 48793) dan berhasil ditemukan setelah perbaikan putaran 36.
 
 **Kebijakan tidak berubah:** `imagePolicy: 'blocked'` untuk AnimeXin tetap utuh, tanpa proxy gambar
 dan tanpa spoof Referer. Kegagalan sumber cadangan tetap tidak membatalkan hasil.
 
-**Verifikasi.** `npm test` **679 tes lulus**. Mutasi yang diuji: mengembalikan URL relatif →
+**Verifikasi.** `npm test` **679 tes lulus** (681 setelah putaran 36). Mutasi yang diuji: mengembalikan URL relatif →
 **4 tes gagal** (persis seperti putaran 32); membuat tahap 2 berurutan → **1 tes gagal**
 (`round35`, lihat bagian cakupan tes di bawah). Bukti DOM: 16 item → **12 kartu dirender,
 0 tanpa poster**.
@@ -2039,9 +2069,11 @@ nama show, **AKA**, atau judul Mandarin harus sama persis — inilah yang membua
 `"Renegade Immortal"` cocok ke show **`"Xian Ni"`** dan `"Dao of the Bizarre Immortal"` ke
 **`"Dao Gui Yi Xian"`**. Tidak ada tebakan "hasil teratas".
 
-**Hasil pada 5 judul yang sebelumnya kosong: 5/5 kini berposter** (`Dao of the Bizarre Immortal`,
-`Beyond Time's Gaze`, `A Good Day to Ascend`, `Renegade Immortal`, `[Martial Universe] Wu Dong
-Qian Kun Season 7`).
+**Hasil pada 5 judul yang sebelumnya kosong.** Saat itu hanya **4/5** yang benar-benar berposter:
+`Dao of the Bizarre Immortal`, `Beyond Time's Gaze`, `A Good Day to Ascend`, `Renegade Immortal`.
+`[Martial Universe] Wu Dong Qian Kun Season 7` **gagal di produksi** — dulu sempat ditulis 5/5,
+padahal penyebabnya baru ditemukan di putaran 36 (lihat bagian itu): kueri yang dikirim berbentuk
+panjang (`"… Season 7"`), sedangkan TVmaze menamai serinya tanpa penanda season.
 
 **Bagian "remove".** Kartu tanpa poster **tidak dirender** untuk daftar dari situs sumber
 (`variant: 'source' | 'catalog'`) — `visibleCards()` menyaringnya di `renderCards` **dan**

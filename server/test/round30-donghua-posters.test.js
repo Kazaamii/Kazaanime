@@ -822,3 +822,74 @@ test('round35: TVmaze & AniList di tahap 2 BERSAMAAN (diukur dari waktu, bukan h
         `TVmaze dan AniList harus BERSAMAAN, bukan berurutan (butuh ${elapsed} ms; berurutan ~1615 ms)`,
     );
 });
+
+test('round36: kueri TVmaze memakai bentuk TANPA penanda season (WDQK Season 7)', async () => {
+    /*
+     * Kasus nyata yang bertahan lama: `[Martial Universe] Wu Dong Qian Kun Season 7` tetap
+     * kosong padahal TVmaze punya show-nya (id 48793).
+     *
+     * Penyebabnya bukan pencocokan (baseKeys sudah memuat "wudongqiankun"), melainkan KUERI
+     * yang dikirim: katalog TVmaze tidak menamai seri per season.
+     *   "Wu Dong Qian Kun Season 7" -> []           (diverifikasi ke api.tvmaze.com)
+     *   "Wu Dong Qian Kun"          -> show 48793   (poster 488/1222032.jpg)
+     * Dulu hanya 2 kueri pertama yang dicoba dan keduanya bentuk PANJANG:
+     *   "[Martial Universe] Wu Dong Qian Kun Season 7"  (tidak ada di TVmaze)
+     *   "Martial Universe"                              (judul LAIN, live-action)
+     * sehingga bentuk yang cocok tidak pernah terkirim.
+     *
+     * Stub ini meniru TVmaze apa adanya: nama show harus MEMUAT kueri (bukan sebaliknya),
+     * jadi kueri ber-"Season 7" tidak cocok — sama seperti API sungguhan.
+     */
+    const norm = (x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, '');
+    const SHOWS = [
+        { id: 48793, name: 'Wu Dong Qian Kun', img: 'https://static.tvmaze.com/uploads/images/original_untouched/488/1222032.jpg', akas: [] },
+        { id: 38184, name: 'Martial Universe', img: 'https://static.tvmaze.com/uploads/images/original_untouched/281/704412.jpg', akas: [] },
+    ];
+    const queried = [];
+    const createClient = (_net, opts) => ({
+        async json(url) {
+            if (opts.source !== 'tvmaze') throw new Error('tak dikenal');
+            if (/\/akas$/.test(url)) {
+                const id = Number(String(url).split('/shows/')[1].split('/')[0]);
+                return (SHOWS.find((v) => v.id === id)?.akas || []).map((name) => ({ name }));
+            }
+            const q = decodeURIComponent(String(url).split('q=')[1] || '');
+            queried.push(q);
+            return SHOWS
+                .filter((v) => [norm(v.name), ...v.akas.map(norm)].some((c) => c.includes(norm(q))))
+                .map((v) => ({ show: { id: v.id, name: v.name, image: { original: v.img } } }));
+        },
+    });
+    const m = createMetadata({ network: {}, createClient, cache: new TtlCache() });
+    const hit = await m.lookupImageFast('[Martial Universe] Wu Dong Qian Kun Season 7');
+    assert.ok(hit?.image, `poster WDQK harus ditemukan (kueri yang dicoba: ${queried.join(' | ')})`);
+    assert.match(hit.image, /488\/1222032\.jpg$/);
+    // Bentuk tanpa penanda season HARUS pernah dikirim.
+    assert.ok(
+        queried.some((q) => norm(q) === 'wudongqiankun'),
+        `kueri "Wu Dong Qian Kun" harus dikirim (dapat: ${queried.join(' | ')})`,
+    );
+});
+
+test('round36: kueri tanpa-penanda-season TIDAK membuat poster judul lain terpakai', async () => {
+    /*
+     * Mencari dengan judul pendek ("Martial Universe") bisa memunculkan SHOW LAIN dengan nama
+     * mirip. Pencocokan tetap ketat: nama/AKA/CJK harus sama persis dengan salah satu kunci.
+     * Di sini "Wu Dong Qian Kun" tidak boleh memakai poster "Martial Universe" (live-action).
+     */
+    const norm = (x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, '');
+    const createClient = (_net, opts) => ({
+        async json(url) {
+            if (opts.source !== 'tvmaze') throw new Error('tak dikenal');
+            if (/\/akas$/.test(url)) return [];
+            const q = decodeURIComponent(String(url).split('q=')[1] || '');
+            // Hanya show yang TIDAK cocok judulnya.
+            if (norm(q).includes('wudongqiankun')) {
+                return [{ show: { id: 38184, name: 'Martial Universe', image: { original: 'https://static.tvmaze.com/wrong.jpg' } } }];
+            }
+            return [];
+        },
+    });
+    const m = createMetadata({ network: {}, createClient, cache: new TtlCache() });
+    assert.equal(await m.lookupImageFast('Wu Dong Qian Kun Season 7'), null, 'judul beda → tidak ada poster');
+});

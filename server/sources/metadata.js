@@ -317,14 +317,32 @@ export function createMetadata({ network, createClient, cache, config = METADATA
     async function tvmazePoster(titles, keys, baseKeys, ctx) {
         const seen = new Set();
         const queries = [];
-        for (const t of titles) {
-            const q = cleanText(t).slice(0, 60);
+        const add = (value) => {
+            const q = cleanText(value).slice(0, 60);
             if (q && !seen.has(q)) {
                 seen.add(q);
                 queries.push(q);
             }
-        }
-        for (const q of queries.slice(0, 2)) {
+        };
+        /*
+         * Putaran 36 — bentuk TANPA penanda season/angka di belakang dicari LEBIH DULU.
+         *
+         * Katalog TVmaze tidak menamai seri per season: "Wu Dong Qian Kun Season 7" tidak ada,
+         * yang ada "Wu Dong Qian Kun" (id 48793). Kueri berbentuk mentah dikirim balik kosong,
+         * dan karena dulu hanya DUA kueri pertama yang dicoba, bentuk yang sebenarnya cocok
+         * tidak pernah terkirim. Untuk judul ber-kurung seperti
+         * "[Martial Universe] Wu Dong Qian Kun Season 7", kueri pertama adalah bentuk ber-kurung
+         * (tidak ada di TVmaze) dan kueri kedua "Martial Universe" (judul lain, live-action) —
+         * poster tidak pernah ditemukan meski datanya tersedia.
+         *
+         * Sekarang: bentuk utama & alternatif tanpa penanda season dicoba dulu, baru bentuk
+         * panjang. Pencocokan tetap KETAT (nama/AKA/CJK harus sama persis), jadi mencari dengan
+         * judul pendek tidak membuat poster judul lain ikut terpakai.
+         */
+        const cleaned = titles.map((t) => cleanText(t)).filter(Boolean);
+        for (const t of cleaned) add(stripSeason(t));
+        for (const t of cleaned) add(t);
+        for (const q of queries.slice(0, 3)) {
             let list;
             try {
                 list = await tvmaze.json(`${config.tvmaze.baseUrl}/search/shows?q=${encodeURIComponent(q)}`, ctx);
