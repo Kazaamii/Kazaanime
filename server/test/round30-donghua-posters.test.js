@@ -55,8 +55,10 @@ function stubSource(id, items, { imagePolicy = 'blocked' } = {}) {
         policy: { tos: { verdict: 'allowed' }, imagePolicy },
         parseRef: (p) => ({ slug: p[0] }),
         titleHint: (r) => r.slug,
+        supportsBrowse: true,
         latest: async () => items,
         search: async () => items,
+        browse: async () => ({ items, page: 1, hasNext: false, filters: [], genres: [], seasons: [], filter: 'all', genre: '', query: '' }),
         getAnime: async () => items[0],
         getEpisode: async () => ({}),
     };
@@ -739,4 +741,38 @@ test('round34: AniList tetap dipakai untuk judul yang tidak ada di TVmaze', asyn
     assert.equal(hit?.provider, 'anilist', 'AniList tetap jadi sumber untuk judul di luar TVmaze');
     assert.equal(hit?.image, 'https://s4.anilist.co/x.jpg');
     assert.ok(calls.includes('anilist'));
+});
+
+test('round34: judul yang hanya ada di AniList tetap dapat poster (TVmaze & AniList bersamaan)', async () => {
+    /*
+     * Regresi nyata di produksi: setelah TVmaze dijalankan SESUDAH rantai murah, AniList hanya
+     * kebagian sisa anggaran (~0,7 dtk) padahal ia dijeda 2,1 dtk/request. Judul yang tadinya
+     * terisi lewat AniList (Swallowed Star, Gu An) justru jadi KOSONG.
+     *
+     * Karena itu tahap 2 menjalankan TVmaze dan rantai penuh BERSAMAAN: jeda AniList berjalan
+     * selama TVmaze bekerja. Judul yang tidak ada di TVmaze tetap ditutup AniList.
+     */
+    const items = [animeItem('Swallowed Star Season 5', 'swallowed-star-season-5')];
+    const A = stubSource('animexin', items);
+    const metadata = {
+        cachedImage: () => null,
+        /*
+         * TVmaze tidak mengenal judul ini DAN memakai 700 ms (jeda 500 ms/request + timeout).
+         * Inilah kondisi produksi: kalau AniList baru dijalankan SESUDAH TVmaze, sisa anggaran
+         * tidak cukup untuk jeda 2,1 dtk-nya dan judul ini berakhir kosong.
+         */
+        lookupImageFast: () => new Promise((resolve) => setTimeout(() => resolve(null), 700)),
+        // Rantai penuh memakai 900 ms (meniru jeda AniList) lalu menemukan poster.
+        lookupImage: () => new Promise((resolve) => {
+            setTimeout(() => resolve({ image: 'https://s4.anilist.co/swallowed.jpg', banner: null, provider: 'anilist' }), 900);
+        }),
+    };
+    /*
+     * Anggaran dibuat ketat seperti produksi (4500 ms): TVmaze memakai 700 ms + AniList 900 ms.
+     * Kalau keduanya BERURUTAN, sisa anggaran untuk AniList tidak cukup dan judul jadi kosong.
+     */
+    const registry = createRegistry({ adapters: [A], metadata, cache: new TtlCache(), ttl: TTL, enrichImages: true, enrichBudgetMs: 1800 });
+    const res = await registry.browse({ source: 'animexin', filter: 'donghua' });
+    const out = res.data.items[0];
+    assert.equal(out.image, 'https://s4.anilist.co/swallowed.jpg', 'AniList harus tetap menutup judul di luar TVmaze');
 });
