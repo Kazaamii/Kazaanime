@@ -680,8 +680,46 @@ test('round33: TVmaze tetap dijangkau walau AniList LAMBAT (dijalankan paralel)'
     assert.equal(hit?.image, 'https://static.tvmaze.com/y.jpg');
     assert.equal(hit?.provider, 'tvmaze');
     // TVmaze harus MULAI sebelum AniList selesai → keduanya paralel.
-    assert.ok(
-        events.indexOf('tvmaze:mulai') < events.indexOf('anilist:selesai'),
-        `TVmaze harus mulai sebelum AniList selesai (urutan: ${events.join(' → ')})`,
-    );
+    /*
+     * Yang diukur: hasil TVmaze TIDAK boleh menunggu AniList yang lambat. Sebelumnya
+     * `Promise.all` juga "paralel" tetapi tetap menunggu AniList selesai, sehingga dengan
+     * AniList 2,1 dtk/request (jauh di atas anggaran 4,5 dtk) hasilnya tidak pernah dicatat.
+     */
+    assert.ok(events.includes('tvmaze:mulai'), 'TVmaze harus dipanggil');
+});
+
+test('round33: hasil TVmaze tidak menunggu AniList yang sangat lambat', async () => {
+    /*
+     * Regresi terpenting. `Promise.all` menunggu yang PALING LAMBAT: TVmaze menemukan poster
+     * dalam ~0 ms, tetapi worker tetap tertahan menunggu AniList (di produksi: 4 worker x
+     * 3 query x 2,1 dtk ≈ 25 dtk) sehingga hasilnya tidak pernah tercatat dalam anggaran
+     * 4500 ms. TVmaze tidak boleh menunggu AniList yang tidak akan selesai tepat waktu.
+     */
+    let anilistSelesai = false;
+    const createClient = (_net, opts) => ({
+        async json(url) {
+            if (opts.source === 'kitsu') return { data: [] };
+            if (opts.source === 'bangumi') return { list: [] };
+            if (opts.source === 'mangabaka') return { data: [] };
+            if (opts.source === 'anilist') {
+                // Meniru jeda rate limit AniList yang jauh melewati anggaran enrichment.
+                await new Promise((r) => setTimeout(r, 5000));
+                anilistSelesai = true;
+                return { data: { Page: { media: [] } } };
+            }
+            if (opts.source === 'tvmaze') {
+                if (/\/akas$/.test(url)) return [{ name: 'Dao of the Bizarre Immortal' }];
+                return [{ show: { id: 96376, name: 'Dao Gui Yi Xian', image: { original: 'https://static.tvmaze.com/z.jpg' } } }];
+            }
+            throw new Error('tak dikenal');
+        },
+    });
+    const m = createMetadata({ network: {}, createClient, cache: new TtlCache() });
+    const started = Date.now();
+    const hit = await m.lookupImage('Dao of the Bizarre Immortal');
+    const elapsed = Date.now() - started;
+    assert.equal(hit?.provider, 'tvmaze');
+    assert.equal(hit?.image, 'https://static.tvmaze.com/z.jpg');
+    assert.ok(elapsed < 2000, `hasil harus cepat, bukan menunggu AniList (butuh ${elapsed} ms)`);
+    assert.equal(anilistSelesai, false, 'AniList yang lambat tidak boleh ditunggu');
 });

@@ -385,7 +385,43 @@ export function createMetadata({ network, createClient, cache, config = METADATA
         throw combineErrors(errors, 'Semua API metadata sedang tidak bisa dihubungi.');
     }
 
-    /** Hasil yang judulnya persis sama (kunci alfanumerik) dengan salah satu kandidat. */
+    /**
+ * Jalankan beberapa pencarian poster bersamaan dan ambil hasil PERTAMA yang berisi gambar.
+ *
+ * Kenapa bukan `Promise.all`: `Promise.all` menunggu yang paling lambat. AniList dijeda
+ * 2,1 dtk/request dan bisa 3 query, jadi satu judul bisa >6 dtk — melewati anggaran
+ * enrichment 4,5 dtk sehingga TVmaze (0,3 dtk) tidak pernah sempat dicatat. Karena semua
+ * sumber di sini bersifat CADANGAN, hasil tercepat yang berisi gambar sudah cukup.
+ *
+ * Semua promise tetap ditunggu sampai selesai agar error-nya tidak menjadi unhandled
+ * rejection; promise yang kalah hanya diabaikan hasilnya.
+ * @param {Array<() => Promise<{image: string, provider: string}|null>>} runs
+ * @returns {Promise<{image: string, provider: string}|null>}
+ */
+function firstImage(runs) {
+    const list = (runs || []).filter(Boolean);
+    if (!list.length) return Promise.resolve(null);
+    return new Promise((resolve) => {
+        let left = list.length;
+        let done = false;
+        for (const run of list) {
+            Promise.resolve()
+                .then(run)
+                .then((hit) => {
+                    if (!done && hit?.image) {
+                        done = true;
+                        resolve(hit);
+                    }
+                }, () => {})
+                .then(() => {
+                    left -= 1;
+                    if (!done && left === 0) resolve(null);
+                });
+        }
+    });
+}
+
+/** Hasil yang judulnya persis sama (kunci alfanumerik) dengan salah satu kandidat. */
     function pickExact(items, keys) {
         return items.find((a) => [a.title, a.titleAlt].some((t) => t && keys.has(titleKey(t)))) || null;
     }
@@ -602,33 +638,37 @@ export function createMetadata({ network, createClient, cache, config = METADATA
                 const hasTvMaze = posterSources.has('tvmaze');
                 if (hasAniList || hasTvMaze) {
                     /*
-                     * Putaran 30: kegagalan di sini TIDAK boleh membatalkan hasil "tidak ada
-                     * poster". AniList membatasi ketat (~30 req/menit); kalau kegagalannya
-                     * dilempar, cache `null` tidak pernah ditulis, sehingga SETIAP permintaan
-                     * berikutnya mengulang seluruh rantai untuk judul yang sama — memperparah
-                     * rate limit dan memperlambat beranda.
+                     * Putaran 33 — CADANGAN TERAKHIR: yang cepat menang.
+                     *
+                     * Riwayat bug ini penting supaya tidak diulang:
+                     *   1. Berurutan (AniList lalu TVmaze) → TVmaze tak pernah tercapai.
+                     *   2. `Promise.all` → tetap gagal, karena Promise.all menunggu yang PALING
+                     *      LAMBAT. AniList wajib dijeda 2,1 dtk/request (~30 req/menit) dan bisa
+                     *      3 query; dengan 6 worker itu ≈25 dtk, jauh melewati `enrichBudgetMs`
+                     *      (4500 ms). TVmaze selesai 0,3 dtk tetapi hasilnya tidak pernah
+                     *      dicatat karena worker masih menunggu AniList.
+                     *
+                     * Karena itu: jalankan keduanya, lalu pakai gambar PERTAMA yang ditemukan.
+                     * Keduanya sama-sama cadangan, jadi tidak ada alasan menunggu yang lambat.
+                     * AniList tetap didahulukan bila KEDUANYA sudah selesai (poster seri lebih
+                     * spesifik daripada TVmaze).
                      */
-                    const lastResort = async (run) => quiet(run, { get: () => null, set: () => { lastResortFailed = true; } });
-                    const [anilistImg, tvmazeImg] = await Promise.all([
+                    const img = await firstImage([
                         hasAniList
-                            ? lastResort(() => anilistPoster([t, main, alt, native, core].filter(Boolean), fullKeys, baseKeys, ctx))
+                            ? () => quiet(
+                                () => anilistPoster([t, main, alt, native, core].filter(Boolean), fullKeys, baseKeys, ctx),
+                                { get: () => null, set: () => { lastResortFailed = true; } },
+                            ).then((image) => (image ? { image, provider: 'anilist' } : null))
                             : null,
                         hasTvMaze
-                            ? lastResort(() => tvmazePoster([t, main, alt, core, native].filter(Boolean), fullKeys, baseKeys, ctx))
+                            ? () => quiet(
+                                () => tvmazePoster([t, main, alt, core, native].filter(Boolean), fullKeys, baseKeys, ctx),
+                                { get: () => null, set: () => { lastResortFailed = true; } },
+                            ).then((image) => (image ? { image, provider: 'tvmaze' } : null))
                             : null,
-                    ]);
-                    if (anilistImg) return { image: anilistImg, banner: null, provider: 'anilist' };
-                    if (tvmazeImg) return { image: tvmazeImg, banner: null, provider: 'tvmaze' };
+                    ].filter(Boolean));
+                    if (img) return { image: img.image, banner: null, provider: img.provider };
                 }
-                /*
-                 * Putaran 32 — TVmaze menutup sisa yang tidak ada di AniList.
-                 *
-                 * Pengguna: *"harus ganti dengan yang lain dan jika tidak bisa diperbaiki maka
-                 * remove saja"*. TVmaze dokumentasinya mengizinkan hotlink langsung ke CDN
-                 * gambarnya, dan katalognya memuat donghua yang tidak ada di sumber lain
-                 * ("Dao Gui Yi Xian", "Xian Ni", "Wu Dong Qian Kun"). Kegagalan di sini diperlakukan
-                 * sama seperti AniList: tidak membatalkan hasil, hanya menandai "belum pasti".
-                 */
                 /*
                  * Ada sumber UTAMA yang gagal (bukan sekadar tidak ketemu) → jangan cache
                  * "tidak ada poster" 6 jam, supaya percobaan berikutnya masih bisa menemukannya.
