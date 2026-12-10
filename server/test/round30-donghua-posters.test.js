@@ -1564,3 +1564,56 @@ test('round48: panel yang sebagian judulnya tanpa poster tetap mengisi jatah pra
     assert.equal(lama, 1, 'perilaku lama: 5 dari 6 slot pratinjau terbuang');
     assert.equal(sekarang, LIMIT, 'sekarang pratinjau terisi penuh');
 });
+
+/* ------------------------------------------------------------------ */
+/* 19. Putaran 49 — cache & pratinjau Donghua menyimpan kartu tampil   */
+/* ------------------------------------------------------------------ */
+
+test('round49: cache Donghua menyimpan kartu yang tampil, bukan 12 judul mentah', async () => {
+    /*
+     * Bug nyata di `js/home.js`: cache localStorage memotong daftar MENTAH.
+     *
+     *     items: panel.items.slice(0, DONGHUA_SITE_LIMIT)   // 12
+     *
+     * Panel dirender lewat `visibleCards(..., 'source')` yang membuang kartu tanpa poster.
+     * 20 judul dengan 10 tanpa poster di urutan awal:
+     *   render langsung        → 10 kartu
+     *   cache 12 item mentah   → hanya 2 berposter
+     *   setelah reload         → 2 kartu (8 hilang tanpa penjelasan)
+     * Judul tanpa poster menempati jatah 12 slot, dan yang tersimpan hanya sisa yang berposter.
+     */
+    const { visibleCards } = await import('../../js/ui/card.js');
+    const LIMIT = 12;
+    const items = Array.from({ length: 20 }, (_, i) => ({ title: `t${i}`, image: i < 10 ? null : 'poster.jpg' }));
+
+    const tampil = visibleCards(items, 'source').length;
+    const cacheLama = visibleCards(items.slice(0, LIMIT), 'source').length;      // potong mentah dulu
+    const cacheBaru = visibleCards(items, 'source').slice(0, LIMIT).length;      // saring dulu
+
+    assert.equal(tampil, 10, 'prasyarat: 10 kartu layak tampil');
+    assert.equal(cacheLama, 2, 'cache lama hanya menyimpan 2 kartu berposter');
+    assert.equal(cacheBaru, tampil, 'cache baru menyimpan semua kartu yang tadinya tampil');
+    assert.ok(cacheBaru > cacheLama, 'perbaikan harus mengurangi kartu yang hilang setelah reload');
+
+    const home = read('js/home.js');
+    // Ketiga jalur (tulis cache, baca cache, fetch panel) memakai saringan yang sama.
+    const pola = home.match(/items: visibleCards\((?:panel|res)\.items, 'source'\)\.slice\(0, DONGHUA_SITE_LIMIT\)/g) || [];
+    assert.equal(pola.length, 3, 'tulis cache, baca cache, dan fetch panel harus menyaring dulu');
+    assert.doesNotMatch(home, /items: (?:panel|res)\.items\.slice\(0, DONGHUA_SITE_LIMIT\)/,
+        'potong daftar mentah ke cache = bug lama');
+});
+
+test('round49: panel Donghua terisi penuh walau sebagian judulnya tanpa poster', async () => {
+    /*
+     * Varian jalur live (`fetchDonghuaPanel`): 16 judul, 7 tanpa poster di urutan awal.
+     * Dulu hanya 5 kartu dirender dari 12 slot; sekarang 9 kartu (semua yang berposter).
+     */
+    const { visibleCards } = await import('../../js/ui/card.js');
+    const LIMIT = 12;
+    const items = Array.from({ length: 16 }, (_, i) => ({ title: `t${i}`, image: i < 7 ? null : 'poster.jpg' }));
+
+    const lama = visibleCards(items.slice(0, LIMIT), 'source').length;
+    const baru = visibleCards(items, 'source').slice(0, LIMIT).length;
+    assert.equal(lama, 5, 'perilaku lama: 7 slot panel terbuang');
+    assert.equal(baru, 9, 'sekarang semua judul berposter masuk panel');
+});

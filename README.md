@@ -1933,7 +1933,7 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
-### Peta putaran 32–48 (poster donghua & keselarasan angka, Des 2026)
+### Peta putaran 32–49 (poster donghua & keselarasan angka, Des 2026)
 
 Bagian-bagian di bawah ditulis berurutan saat tiap perbaikan dikerjakan, jadi nomornya tidak selalu
 berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
@@ -1953,6 +1953,7 @@ berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
 | 46 | Flag `partial` tidak menyala palsu | cache CDN tidak dipersingkat tanpa sebab |
 | 47 | Katalog memakai kartu yang benar-benar tampil | pratinjau 3 → 6 kartu; catatan 10 → 7 judul |
 | 48 | Panel Sub Indo memotong dari kartu yang tampil | panel kosong tanpa pesan → 6 kartu |
+| 49 | Cache Donghua menyimpan kartu, bukan slot kosong | setelah reload 2 → 10 kartu |
 
 Yang **tidak** berubah sepanjang putaran ini: kebijakan `imagePolicy: 'blocked'` untuk AnimeXin,
 tanpa proxy gambar dan tanpa spoof Referer. Poster TVmaze (CC BY-SA) tetap dikreditkan di footer
@@ -1988,6 +1989,36 @@ gagal dimuat tetap sama.
 supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di Node, yang membuat
 aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
 gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
+
+### Perubahan perilaku (10 Des 2026 — putaran keempat puluh sembilan: cache Donghua menyimpan kartu, bukan slot kosong)
+
+Akar yang sama seperti putaran 47–48, tetapi di panel **Donghua** dan di tiga jalur sekaligus.
+
+`DONGHUA_SITE_LIMIT = 12`, dan `renderCards(..., 'source')` membuang kartu tanpa poster. Ketiga
+jalur di `js/home.js` memotong daftar **mentah**:
+
+| Jalur | Kode lama |
+| --- | --- |
+| `fetchDonghuaPanel` | `res.items.slice(0, DONGHUA_SITE_LIMIT)` |
+| `readDonghuaCache` | `panel.items.slice(0, DONGHUA_SITE_LIMIT)` |
+| `writeDonghuaCache` | `panel.items.slice(0, DONGHUA_SITE_LIMIT)` |
+
+Karena yang di-cache adalah 12 **judul** pertama — termasuk yang tanpa poster — kartu yang berposter
+di urutan belakang tidak pernah tersimpan. 20 judul dengan 10 tanpa poster di awal:
+
+| Keadaan | Kartu tampil |
+| --- | --- |
+| Render langsung | 10 |
+| Setelah reload (cache lama) | **2** |
+
+Delapan kartu lenyap setelah reload tanpa penjelasan apa pun, lalu muncul lagi bila cache
+kedaluwarsa — persis gejala "poster berubah-ubah" yang sudah beberapa kali dilaporkan.
+
+**Perbaikan.** Ketiga jalur menyaring dulu (`visibleCards(items, 'source')`), baru memotong 12.
+Cache kini berisi kartu yang benar-benar tampil, jadi jumlahnya sama sebelum dan sesudah reload.
+
+**Verifikasi.** `npm test` **703 tes lulus** (2 tes baru). Mutasi mengembalikan ketiga pola lama →
+gagal: *"potong daftar mentah ke cache = bug lama"*.
 
 ### Perubahan perilaku (10 Des 2026 — putaran keempat puluh delapan: panel Sub Indo tidak lagi kosong tanpa penjelasan)
 
