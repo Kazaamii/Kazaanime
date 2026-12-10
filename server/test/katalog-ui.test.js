@@ -117,7 +117,14 @@ test('katalog.js: Coming Soon memakai metadata, bukan halaman karangan', () => {
 
 test('katalog.js: ringkas 6 kartu + tombol Tampilkan lebih banyak + Lihat Semua', () => {
     assert.match(pageJs, /const PREVIEW = 6;/);
-    assert.match(pageJs, /const visible = expanded \? runtime\.items : runtime\.items\.slice\(0, PREVIEW\)/);
+    /*
+     * Putaran 47: pratinjau diambil SETELAH penyaringan kartu tanpa poster.
+     * Pola lama `runtime.items.slice(0, PREVIEW)` membuat judul tanpa poster memakan jatah
+     * pratinjau (3 kartu padahal PREVIEW = 6, sisa judul berposter tak terjangkau).
+     */
+    assert.match(pageJs, /const ready = visibleCards\(runtime\.items, 'catalog'\);/);
+    assert.match(pageJs, /const visible = expanded \? ready : ready\.slice\(0, PREVIEW\);/);
+    assert.doesNotMatch(pageJs, /runtime\.items\.slice\(0, PREVIEW\)/, 'jangan memotong daftar mentah');
     assert.match(pageJs, /const expanded = focused \|\| runtime\.expanded;/);
     // Tombol expand membuka sisa judul yang sudah dimuat, di dalam bagian itu.
     assert.match(pageJs, /data-expand aria-expanded="false" hidden>Tampilkan lebih banyak</);

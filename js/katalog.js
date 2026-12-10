@@ -29,7 +29,7 @@
  * disembunyikan saat tab AnimeKu aktif — bukan pura-pura menyaring.
  */
 import { initLayout } from './ui/layout.js';
-import { renderCards, gridMessage, bindCardActions, syncBookmarkButtons, visibleCount } from './ui/card.js';
+import { renderCards, gridMessage, bindCardActions, syncBookmarkButtons, visibleCount, visibleCards } from './ui/card.js';
 import { showSkeleton } from './ui/skeleton.js';
 import { browseAnime, friendlyError, getUpcomingAnime } from './api/index.js';
 import { getSourceBrowse } from './api/sources.js';
@@ -251,7 +251,15 @@ function updateNote() {
         return;
     }
     const loaded = state.sections.filter((item) => item.loaded);
-    const total = state.sections.reduce((sum, item) => sum + item.items.length, 0);
+    /*
+     * Putaran 47 — `visibleCount(runtime.items, 'catalog')` dengan varian yang SAMA.
+     *
+     * Dulu catatan halaman memakai `item.items.length` MENTAH. Di halaman yang sama, tiap
+     * bagian sudah menulis hitungan hasil penyaringan (`visibleCount`, putaran 44), jadi
+     * catatan bisa mengklaim "6 judul dimuat" sementara bagian-bagiannya berjumlah "3 judul"
+     * — tiga judul yang tidak pernah dirender ikut dihitung karena kartunya tanpa poster.
+     */
+    const total = state.sections.reduce((sum, item) => sum + visibleCount(item.items, 'catalog'), 0);
     const failed = state.sections.filter((item) => item.error).length;
     if (!loaded.length && failed) {
         setNote(`Katalog ${sourceLabel(state.source)} belum bisa dimuat.`, true);
@@ -383,8 +391,19 @@ function paintSection(runtime) {
     const searching = Boolean(state.query);
     const focused = !searching && Boolean(state.filter);
     const expanded = focused || runtime.expanded;
-    const visible = expanded ? runtime.items : runtime.items.slice(0, PREVIEW);
-    const hasMore = runtime.items.length > PREVIEW || runtime.hasNext;
+    /*
+     * Putaran 47 — pratinjau diambil dari kartu yang TAMPIL, bukan dari daftar mentah.
+     *
+     * `visibleCards()` membuang kartu tanpa poster saat render. Kalau `slice(0, PREVIEW)`
+     * dilakukan lebih dulu, judul tanpa poster MEMAKAN jatah pratinjau: 10 judul dengan 3
+     * tanpa poster di urutan awal hanya menghasilkan 3 kartu, padahal `PREVIEW` = 6.
+     * `hasMore` melihat 10 > 6 sehingga tombol Expand tetap muncul, tetapi yang dibuka pun
+     * daftar MENTAH — 6 (bukan 3) judul pertama sudah terpakai, jadi sisa judul berposter
+     * tetap tidak terjangkau. Saring dulu, baru potong.
+     */
+    const ready = visibleCards(runtime.items, 'catalog');
+    const visible = expanded ? ready : ready.slice(0, PREVIEW);
+    const hasMore = ready.length > PREVIEW || runtime.hasNext;
 
     if (countEl) {
         countEl.hidden = !runtime.loaded;

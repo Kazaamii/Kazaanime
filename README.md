@@ -1933,7 +1933,7 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
-### Peta putaran 32–46 (poster donghua & keselarasan angka, Des 2026)
+### Peta putaran 32–47 (poster donghua & keselarasan angka, Des 2026)
 
 Bagian-bagian di bawah ditulis berurutan saat tiap perbaikan dikerjakan, jadi nomornya tidak selalu
 berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
@@ -1951,6 +1951,7 @@ berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
 | 44 | Grid kosong selalu punya penjelasan (pencarian & katalog) | pesan muncul, angka = kartu tampil |
 | 45 | Panel Sub Indo = kartu tampil + diagnosis dibedakan | "3 judul" → (2); "situs kosong" → "tanpa poster" |
 | 46 | Flag `partial` tidak menyala palsu | cache CDN tidak dipersingkat tanpa sebab |
+| 47 | Katalog memakai kartu yang benar-benar tampil | pratinjau 3 → 6 kartu; catatan 10 → 7 judul |
 
 Yang **tidak** berubah sepanjang putaran ini: kebijakan `imagePolicy: 'blocked'` untuk AnimeXin,
 tanpa proxy gambar dan tanpa spoof Referer. Poster TVmaze (CC BY-SA) tetap dikreditkan di footer
@@ -1986,6 +1987,42 @@ gagal dimuat tetap sama.
 supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di Node, yang membuat
 aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
 gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
+
+### Perubahan perilaku (10 Des 2026 — putaran keempat puluh tujuh: katalog memakai kartu yang benar-benar tampil)
+
+Dua angka di halaman **Jelajah** masih dihitung dari daftar mentah, padahal grid merender lewat
+`visibleCards()` yang membuang kartu tanpa poster (putaran 32). Akibatnya angka dan isi berbeda.
+
+**1. Catatan halaman.** `updateNote()` menjumlah `item.items.length` mentah:
+
+```
+catatan  : "3/3 bagian · 6 judul dimuat"
+bagian   : "2 judul" + "1 judul" + "0 judul" = 3
+```
+
+Tiga judul yang tidak pernah dirender ikut dihitung, dan catatan itu bertentangan dengan angka
+tiap bagian **di halaman yang sama**. Sekarang memakai `visibleCount(item.items, 'catalog')` —
+varian yang sama dengan render.
+
+**2. Jatah pratinjau.** `paintSection()` memotong daftar mentah lebih dulu:
+
+```js
+const visible = expanded ? runtime.items : runtime.items.slice(0, PREVIEW);
+```
+
+Judul tanpa poster **memakan jatah** `PREVIEW` (6). Dari 10 judul dengan 3 tanpa poster di urutan
+awal, hanya 3 kartu yang tampil; `hasMore` melihat 10 > 6 sehingga tombol Expand muncul, tetapi
+setelah dibuka pun sisa judul berposter tidak terjangkau karena penyaringan terjadi belakangan.
+Sekarang saring dulu (`visibleCards`), baru potong.
+
+| Keadaan (10 judul, 3 tanpa poster di awal) | Lama | Sekarang |
+| --- | --- | --- |
+| Kartu di pratinjau | 3 | 6 |
+| Catatan halaman | 10 judul | 7 judul |
+
+**Verifikasi.** `npm test` **699 tes lulus** (2 tes baru). Mutasi mengembalikan kedua pola lama →
+kedua tes gagal: *"catatan halaman harus memakai visibleCount(varian catalog)"* dan
+*"potong daftar mentah = bug lama"*.
 
 ### Perubahan perilaku (10 Des 2026 — putaran keempat puluh enam: flag `partial` tidak lagi menyala palsu)
 
