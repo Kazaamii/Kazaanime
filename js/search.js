@@ -21,7 +21,7 @@
  *  - Request lama diabaikan jika user mengganti filter sebelum selesai.
  */
 import { initLayout } from './ui/layout.js';
-import { renderCards, appendCards, gridMessage, bindCardActions, syncBookmarkButtons, visibleCount } from './ui/card.js';
+import { renderCards, appendCards, gridMessage, bindCardActions, syncBookmarkButtons, visibleCount, visibleCards } from './ui/card.js';
 import { showSkeleton } from './ui/skeleton.js';
 import { setSectionNote } from './ui/notice.js';
 import { showToast } from './ui/toast.js';
@@ -203,9 +203,18 @@ function renderSearchEmpty() {
     const failed = SEARCH_SOURCE_ORDER.filter((s) => state.errors[s]);
     if (isSiteTab(state.source)) {
         const site = SITE_LABELS[siteOfTab(state.source)] || 'situs';
+        /*
+         * Putaran 44: bedakan "situs memang tidak punya judulnya" dari "judulnya ada tetapi
+         * tanpa poster". Dulu keduanya jatuh ke pesan yang sama — atau, untuk kasus kedua,
+         * tidak ada pesan sama sekali karena pemicunya hanya `!list.length`.
+         */
+        const rawList = visibleSearchList();
+        const allPosterless = rawList.length > 0 && !visibleCards(rawList, 'source').length;
         gridMessage(grid, state.siteError
             ? { icon: 'triangle-alert', title: `Pencarian ${site} gagal`, text: friendlyError(state.siteError), actions: retryButton }
-            : { icon: 'inbox', title: `Tidak ada hasil di ${site}`, text: `Judul "${state.q}" belum ada di ${site}. Coba kata kunci lain atau lihat tab AniList/Kitsu.` });
+            : allPosterless
+                ? { icon: 'inbox', title: `Hasil di ${site} belum berposter`, text: `Judul "${state.q}" ada di ${site}, tetapi belum ada satu pun yang punya poster, jadi tidak ditampilkan. Coba kata kunci lain atau lihat tab AniList/Kitsu.` }
+                : { icon: 'inbox', title: `Tidak ada hasil di ${site}`, text: `Judul "${state.q}" belum ada di ${site}. Coba kata kunci lain atau lihat tab AniList/Kitsu.` });
         return;
     }
     if (state.source !== 'all') {
@@ -312,7 +321,19 @@ function renderSearch({ append = null } = {}) {
     renderSiteResults();
 
     const list = visibleSearchList();
-    if (!list.length) {
+    /*
+     * Putaran 44 — tab situs yang SEMUA hasilnya tanpa poster.
+     *
+     * `list` masih berisi judul, tetapi `renderCards(..., variant: 'source')` membuang
+     * semuanya. Dulu pemicu empty-state hanya `!list.length`, sehingga grid berakhir kosong
+     * TANPA pesan apa pun — pengguna melihat area hampa dan tidak tahu apakah pencarian
+     * sedang berjalan, gagal, atau memang tidak ada hasil.
+     *
+     * Sekarang "kosong" diukur dari jumlah kartu yang benar-benar akan tampil, sama seperti
+     * hitungan tab (putaran 41/43).
+     */
+    const shownList = isSiteTab(state.source) ? visibleCards(list, 'source') : list;
+    if (!list.length || !shownList.length) {
         renderSearchEmpty();
     } else if (append && grid.querySelector('.anime-card')) {
         appendCards(grid, append[state.source] || [], { variant: 'search', isBookmarked });

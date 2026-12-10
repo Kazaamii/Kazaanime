@@ -1933,7 +1933,7 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
-### Peta putaran 32–43 (poster donghua & keselarasan angka, Des 2026)
+### Peta putaran 32–44 (poster donghua & keselarasan angka, Des 2026)
 
 Bagian-bagian di bawah ditulis berurutan saat tiap perbaikan dikerjakan, jadi nomornya tidak selalu
 berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
@@ -1948,6 +1948,7 @@ berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
 | 40 | Placeholder tema (`kosong.png`) bukan poster | `Dbs` → `image: null` |
 | 41 | Angka tab = kartu yang tampil | tab "AnimeKu (3)" → (2) |
 | 43 | Tab "Semua" = isi grid tab itu (regresi dari 41) | "Semua (5)" → (3) |
+| 44 | Grid kosong selalu punya penjelasan (pencarian & katalog) | pesan muncul, angka = kartu tampil |
 
 Yang **tidak** berubah sepanjang putaran ini: kebijakan `imagePolicy: 'blocked'` untuk AnimeXin,
 tanpa proxy gambar dan tanpa spoof Referer. Poster TVmaze (CC BY-SA) tetap dikreditkan di footer
@@ -1983,6 +1984,44 @@ gagal dimuat tetap sama.
 supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di Node, yang membuat
 aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
 gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
+
+### Perubahan perilaku (10 Des 2026 — putaran keempat puluh empat: grid kosong selalu punya penjelasan)
+
+Sisa dari pola yang sama, di dua halaman sekaligus. Pemicu empty-state memakai daftar **mentah**
+sedangkan render membuang kartu tanpa poster:
+
+```js
+// js/search.js — tab situs
+if (!list.length) renderSearchEmpty();          // list berisi judul, poster belum tentu ada
+renderCards(grid, list, { variant: 'source' }); // membuang kartu tanpa poster
+```
+
+```js
+// js/katalog.js — tiga tempat
+countEl.textContent = `${runtime.items.length} judul`;      // "3 judul"
+`Tampilkan lebih banyak (${runtime.items.length})`;         // "3"
+if (!runtime.items.length) gridMessage(...);                // pemicu kosong
+renderCards(grid, visible, { variant: 'catalog' });         // 2 kartu
+```
+
+Akibatnya, bila **semua** hasil sebuah tab/bagian tanpa poster: grid kosong **tanpa pesan apa
+pun** — pengguna tidak bisa membedakan "sedang memuat", "gagal", dan "tidak ada hasil". Di
+katalog, angka juga menunjuk ke kartu yang tidak ada.
+
+**Perbaikan.** Pemicu kosong dan angka memakai jumlah kartu yang benar-benar tampil
+(`visibleCards()`), sama seperti hitungan tab di putaran 41/43. Tab situs juga membedakan dua
+sebab yang berbeda:
+
+| Keadaan | Pesan |
+| --- | --- |
+| Situs tidak punya judulnya | *"Tidak ada hasil di {situs}"* |
+| Judul ada, semuanya tanpa poster | *"Hasil di {situs} belum berposter"* |
+| Satu saja berposter | grid dirender normal |
+
+**Verifikasi.** `npm test` **694 tes lulus** (3 tes baru). Mutasi mengembalikan pemicu/angka lama
+→ gagal. Tes katalog versi pertama saya **lolos mutasi** karena regex-nya hanya cocok bila
+ekspresinya berada dalam satu baris; setelah diperbaiki (menguji keberadaan `visibleCount` dan
+menolak `runtime.items.length` untuk angka), mutasi tertangkap.
 
 ### Perubahan perilaku (10 Des 2026 — putaran keempat puluh tiga: tab "Semua" = isi grid tab itu)
 
