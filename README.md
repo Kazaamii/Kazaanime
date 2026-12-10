@@ -1933,7 +1933,7 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
-### Peta putaran 32–47 (poster donghua & keselarasan angka, Des 2026)
+### Peta putaran 32–48 (poster donghua & keselarasan angka, Des 2026)
 
 Bagian-bagian di bawah ditulis berurutan saat tiap perbaikan dikerjakan, jadi nomornya tidak selalu
 berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
@@ -1952,6 +1952,7 @@ berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
 | 45 | Panel Sub Indo = kartu tampil + diagnosis dibedakan | "3 judul" → (2); "situs kosong" → "tanpa poster" |
 | 46 | Flag `partial` tidak menyala palsu | cache CDN tidak dipersingkat tanpa sebab |
 | 47 | Katalog memakai kartu yang benar-benar tampil | pratinjau 3 → 6 kartu; catatan 10 → 7 judul |
+| 48 | Panel Sub Indo memotong dari kartu yang tampil | panel kosong tanpa pesan → 6 kartu |
 
 Yang **tidak** berubah sepanjang putaran ini: kebijakan `imagePolicy: 'blocked'` untuk AnimeXin,
 tanpa proxy gambar dan tanpa spoof Referer. Poster TVmaze (CC BY-SA) tetap dikreditkan di footer
@@ -1987,6 +1988,37 @@ gagal dimuat tetap sama.
 supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di Node, yang membuat
 aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
 gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
+
+### Perubahan perilaku (10 Des 2026 — putaran keempat puluh delapan: panel Sub Indo tidak lagi kosong tanpa penjelasan)
+
+`renderSubIndoSources()` memotong daftar **mentah** lebih dulu, lalu `renderCards(..., 'source')`
+membuang kartu tanpa poster:
+
+```js
+const items = expanded ? all : all.slice(0, SUB_INDO_HOME_LIMIT);   // previewLimit = 6
+```
+
+Judul tanpa poster **memakan jatah pratinjau**. Kasus terburuk — 12 judul, 6 pertama tanpa poster:
+
+| Yang dilihat pengguna | Nilai |
+| --- | --- |
+| Header panel + ringkasan atas | **6 judul** |
+| `all.slice(0, 6).length` | 6 → masuk cabang `renderCards`, bukan pesan kosong |
+| Kartu yang benar-benar dirender | **0** |
+| `canExpand = 6 > 6` | `false` → tidak ada tombol membuka sisa |
+
+Panel tampil **kosong tanpa satu pun pesan**, sementara header menjanjikan 6 judul; enam judul
+berposter yang ada di data tidak bisa dijangkau sama sekali. Varian lebih ringan: 14 judul dengan
+5 tanpa poster di awal hanya menghasilkan 1 kartu (5 slot terbuang).
+
+**Perbaikan.** Saring dulu (`visibleCards(all, 'source')`), baru potong — saringan yang sama dengan
+yang dipakai angka `shown` di header dan ringkasan. Isi grid kini selalu memenuhi angka yang
+dijanjikan, dan panel yang seluruh judulnya tanpa poster tetap mendapat diagnosis `renderSubIndoEmpty`.
+
+Komentar putaran 45 yang menyebut pemotongan daftar mentah sebagai perilaku sengaja ikut dikoreksi.
+
+**Verifikasi.** `npm test` **701 tes lulus** (2 tes baru). Mutasi mengembalikan `all.slice(...)` →
+gagal: *"potong daftar mentah = bug lama"*.
 
 ### Perubahan perilaku (10 Des 2026 — putaran keempat puluh tujuh: katalog memakai kartu yang benar-benar tampil)
 

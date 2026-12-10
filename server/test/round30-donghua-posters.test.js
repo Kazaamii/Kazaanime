@@ -1507,3 +1507,60 @@ test('round47: pratinjau katalog diambil setelah kartu tanpa poster dibuang', as
     assert.match(src, /const visible = expanded \? ready : ready\.slice\(0, PREVIEW\);/, 'baru potong');
     assert.doesNotMatch(src, /runtime\.items\.slice\(0, PREVIEW\)/, 'potong daftar mentah = bug lama');
 });
+
+/* ------------------------------------------------------------------ */
+/* 18. Putaran 48 — panel Sub Indo memotong dari kartu yang tampil     */
+/* ------------------------------------------------------------------ */
+
+test('round48: panel Sub Indo tidak boleh kosong saat judul tanpa poster memakan pratinjau', async () => {
+    /*
+     * Bug nyata di `js/home.js` `renderSubIndoSources()`:
+     *
+     *     const items = expanded ? all : all.slice(0, SUB_INDO_HOME_LIMIT);
+     *
+     * `renderCards(..., 'source')` membuang kartu tanpa poster, tetapi `slice()` memotong
+     * daftar MENTAH lebih dulu (putaran 45 bahkan menuliskan itu sebagai perilaku sengaja).
+     *
+     * Kasus terburuk — previewLimit = 6, 12 judul, 6 PERTAMA tanpa poster:
+     *   shown (header + ringkasan) = 6 judul
+     *   all.slice(0, 6).length     = 6  → masuk cabang renderCards, bukan pesan kosong
+     *   kartu dirender             = 0  → grid kosong TANPA penjelasan
+     *   canExpand = 6 > 6          = false → tidak ada tombol membuka sisa
+     * Enam judul berposter ada di data tetapi tidak bisa dijangkau sama sekali.
+     */
+    const { visibleCards } = await import('../../js/ui/card.js');
+    const LIMIT = 6;
+    const items = Array.from({ length: 12 }, (_, i) => ({ title: `t${i}`, image: i < 6 ? null : 'poster.jpg' }));
+
+    const shown = visibleCards(items, 'source').length;
+    const lama = visibleCards(items.slice(0, LIMIT), 'source').length;
+    const sekarang = visibleCards(items, 'source').slice(0, LIMIT).length;
+
+    assert.equal(shown, 6, 'prasyarat: ada 6 kartu yang layak tampil');
+    assert.equal(lama, 0, 'perilaku lama: potong mentah dulu → NOL kartu dirender');
+    assert.equal(sekarang, LIMIT, 'sekarang pratinjau terisi penuh');
+    // Angka header tidak boleh menjanjikan judul yang tidak bisa dijangkau grid.
+    assert.equal(sekarang, shown, 'grid memuat semua judul yang dijanjikan angka panel');
+
+    const home = read('js/home.js');
+    assert.match(home, /const ready = visibleCards\(all, 'source'\);/, 'saring dulu');
+    assert.match(home, /const items = subIndoExpanded\.has\(source\.id\) \? ready : ready\.slice\(0, SUB_INDO_HOME_LIMIT\);/,
+        'baru potong dari daftar yang sudah disaring');
+    assert.doesNotMatch(home, /all\.slice\(0, SUB_INDO_HOME_LIMIT\)/, 'potong daftar mentah = bug lama');
+});
+
+test('round48: panel yang sebagian judulnya tanpa poster tetap mengisi jatah pratinjau', async () => {
+    /*
+     * Varian lebih ringan dari akar yang sama: 14 judul, 5 tanpa poster di urutan awal.
+     * `previewLimit` = 6, jadi dulu hanya 1 kartu yang dirender (5 slot terbuang judul
+     * tanpa poster) padahal `shown` = 9.
+     */
+    const { visibleCards } = await import('../../js/ui/card.js');
+    const LIMIT = 6;
+    const items = Array.from({ length: 14 }, (_, i) => ({ title: `t${i}`, image: i < 5 ? null : 'poster.jpg' }));
+
+    const lama = visibleCards(items.slice(0, LIMIT), 'source').length;
+    const sekarang = visibleCards(items, 'source').slice(0, LIMIT).length;
+    assert.equal(lama, 1, 'perilaku lama: 5 dari 6 slot pratinjau terbuang');
+    assert.equal(sekarang, LIMIT, 'sekarang pratinjau terisi penuh');
+});
