@@ -1438,3 +1438,72 @@ test('round46: `partial` hanya menyala bila ada pekerjaan yang benar-benar terti
     assert.doesNotMatch(src, /results\.size < pending\.length\) Object\.defineProperty/,
         'pembanding lama (seluruh pending) tidak boleh kembali');
 });
+
+/* ------------------------------------------------------------------ */
+/* 17. Putaran 47 — angka & pratinjau katalog memakai kartu yang tampil */
+/* ------------------------------------------------------------------ */
+
+test('round47: catatan halaman katalog menjumlah kartu yang tampil, bukan panjang mentah', async () => {
+    /*
+     * Bug nyata di `js/katalog.js` `updateNote()`:
+     *
+     *     const total = state.sections.reduce((sum, item) => sum + item.items.length, 0);
+     *
+     * Di HALAMAN YANG SAMA tiap bagian sudah menulis `visibleCount(runtime.items, 'catalog')`
+     * (putaran 44), sehingga catatan bisa mengklaim jumlah yang berbeda dari isi grid.
+     * Contoh terukur: bagian 4 item (2 berposter) + 2 item (1 berposter) + 0 item
+     *   catatan lama : "3/3 bagian · 6 judul dimuat"
+     *   angka bagian : "2 judul" + "1 judul" + "0 judul" = 3
+     * Tiga judul yang tidak pernah dirender ikut dihitung.
+     */
+    const { visibleCount } = await import('../../js/ui/card.js');
+    const sections = [
+        { loaded: true, items: [{ image: 'a' }, { image: 'b' }, { image: null }, { image: null }], error: '' },
+        { loaded: true, items: [{ image: 'c' }, { image: null }], error: '' },
+        { loaded: true, items: [], error: '' },
+    ];
+    const mentah = sections.reduce((sum, item) => sum + item.items.length, 0);
+    const tampil = sections.reduce((sum, item) => sum + visibleCount(item.items, 'catalog'), 0);
+    assert.equal(mentah, 6, 'prasyarat: data mentah 6 judul');
+    assert.equal(tampil, 3, 'hanya 3 kartu yang benar-benar dirender');
+    assert.notEqual(mentah, tampil, 'angka mentah memang berbeda dari kartu tampil — inilah bugnya');
+
+    // Jumlah angka bagian = jumlah yang ditulis catatan (satu sumber kebenaran).
+    const perBagian = sections.reduce((sum, item) => sum + visibleCount(item.items, 'catalog'), 0);
+    assert.equal(perBagian, tampil, 'catatan harus sama dengan jumlah angka tiap bagian');
+
+    const src = read('js/katalog.js');
+    assert.match(src, /sum \+ visibleCount\(item\.items, 'catalog'\)/,
+        'catatan halaman harus memakai visibleCount(varian catalog)');
+    assert.doesNotMatch(src, /sum \+ item\.items\.length/, 'panjang mentah tidak boleh dipakai lagi');
+});
+
+test('round47: pratinjau katalog diambil setelah kartu tanpa poster dibuang', async () => {
+    /*
+     * Bug nyata di `js/katalog.js` `paintSection()`:
+     *
+     *     const visible = expanded ? runtime.items : runtime.items.slice(0, PREVIEW);
+     *
+     * `renderCards(..., variant 'catalog')` membuang kartu tanpa poster. Kalau pemotongan
+     * dilakukan LEBIH DULU, judul tanpa poster memakan jatah pratinjau: dari 10 judul
+     * dengan 3 tanpa poster di urutan awal, hanya 3 kartu dirender padahal PREVIEW = 6.
+     */
+    const { visibleCards } = await import('../../js/ui/card.js');
+    const PREVIEW = 6;
+    const items = [
+        { title: 'a', image: 'i' }, { title: 'b', image: 'i' }, { title: 'c', image: 'i' },
+        { title: 'd', image: null }, { title: 'e', image: null }, { title: 'f', image: null },
+        { title: 'g', image: 'i' }, { title: 'h', image: 'i' }, { title: 'i', image: 'i' },
+        { title: 'j', image: 'i' },
+    ];
+    const lama = visibleCards(items.slice(0, PREVIEW), 'catalog').length;
+    const sekarang = visibleCards(items, 'catalog').slice(0, PREVIEW).length;
+    assert.equal(lama, 3, 'perilaku lama: hanya 3 kartu, 3 slot pratinjau terbuang');
+    assert.equal(sekarang, PREVIEW, 'sekarang pratinjau terisi penuh');
+    assert.ok(sekarang > lama, 'perbaikan harus menambah kartu yang tampil');
+
+    const src = read('js/katalog.js');
+    assert.match(src, /const ready = visibleCards\(runtime\.items, 'catalog'\);/, 'saring dulu');
+    assert.match(src, /const visible = expanded \? ready : ready\.slice\(0, PREVIEW\);/, 'baru potong');
+    assert.doesNotMatch(src, /runtime\.items\.slice\(0, PREVIEW\)/, 'potong daftar mentah = bug lama');
+});
