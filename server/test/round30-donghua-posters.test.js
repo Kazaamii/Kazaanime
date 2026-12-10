@@ -1000,3 +1000,69 @@ test('round37: aturan "panel kosong" memakai ukuran kartu TAMPIL, bukan panjang 
         'daftar "hilang" tidak boleh dihitung dari items.length mentah');
     assert.match(home, /summarizePanels\(panels, 'source'\)/);
 });
+
+/* ------------------------------------------------------------------ */
+/* 10. Putaran 38 — URL placeholder tema bukan poster                 */
+/* ------------------------------------------------------------------ */
+
+test('round38: placeholder tema tidak dianggap poster, poster asli tetap lolos', async () => {
+    /*
+     * Bukti dari produksi (2026-12-10, /api/anime/search?q=swallowed&sources=animeku):
+     * judul "Dbs" dikirim dengan
+     *   https://ww2.animeku.lol/wp-content/themes/animekulol/assets/kosong.png
+     *
+     * URL itu TRUTHY sehingga `visibleCards()` menganggap kartunya berposter: kartu tampil
+     * sebagai kotak kosong (melanggar aturan "remove saja"), DAN enrichment tidak pernah
+     * mencari poster pengganti karena dianggap sudah ada gambar.
+     */
+    const { isPlaceholderImage, posterOrNull } = await import('../lib/placeholder-image.js');
+
+    // Nyata, dari respons produksi.
+    assert.equal(posterOrNull('https://ww2.animeku.lol/wp-content/themes/animekulol/assets/kosong.png'), null,
+        'kosong.png dari folder tema AnimeKu bukan poster');
+    assert.equal(isPlaceholderImage('https://ww2.animeku.lol/wp-content/themes/animekulol/assets/kosong.png'), true);
+
+    // Pola lain yang setara.
+    for (const url of [
+        'https://contoh.test/assets/no-image.png',
+        'https://contoh.test/img/noimage.jpg',
+        'https://contoh.test/img/blank.gif',
+        'https://contoh.test/theme/placeholder.png',
+        'https://cdn.test/wp-content/themes/tema/assets/hero.jpg',
+    ]) {
+        assert.equal(posterOrNull(url), null, `harus dibuang: ${url}`);
+    }
+
+    /*
+     * Poster ASLI tidak boleh ikut terbuang. Ini bagian yang paling mudah salah: pola yang
+     * terlalu lebar akan menghapus poster sah dan mengosongkan katalog.
+     */
+    for (const url of [
+        'https://static.anipop.xyz/poster/anime/bCrxriCxA.jpg',
+        'https://oploverz.ch/wp-content/uploads/2024/07/1749-143408-212x300.jpg',
+        'https://static.tvmaze.com/uploads/images/original_untouched/488/1222032.jpg',
+        'https://images.mangabaka.dev/3/d/c/4/4/f/4/1/01ab/41d9/9ac8/5b749ff11433',
+        // Nama judul yang memuat kata "placeholder" bukan alasan membuang posternya.
+        'https://cdn.test/uploads/2024/01/the-placeholder-hero.jpg',
+    ]) {
+        assert.equal(posterOrNull(url), url, `poster asli tidak boleh dibuang: ${url}`);
+    }
+
+    // Nilai kosong tetap null, tanpa melempar.
+    for (const v of [null, undefined, '', 0, {}, []]) assert.equal(posterOrNull(v), null);
+});
+
+test('round38: sumber situs mengembalikan null untuk placeholder (bukan URL kosong.png)', () => {
+    /*
+     * Uji di tingkat sumber: halaman AnimeKu sungguhan memakai `assets/kosong.png` untuk
+     * judul tanpa poster. Parser harus mengembalikan null supaya enrichment berjalan.
+     */
+    const animeku = read('server/sources/animeku.js');
+    const oploverz = read('server/sources/oploverz.js');
+    for (const [name, src] of [['animeku', animeku], ['oploverz', oploverz]]) {
+        assert.match(src, /posterOrNull\(absoluteUrl\(value, base\) \|\| null\)/,
+            `${name}: imageSrc harus membuang placeholder`);
+        assert.match(src, /import \{ posterOrNull \} from '\.\.\/lib\/placeholder-image\.js'/,
+            `${name}: helper bersama harus diimpor`);
+    }
+});

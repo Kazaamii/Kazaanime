@@ -1964,6 +1964,43 @@ supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di 
 aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
 gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
 
+### Perubahan perilaku (10 Des 2026 — putaran ketiga puluh delapan: placeholder tema bukan poster)
+
+Sumber situs tidak selalu punya poster. AnimeKu lalu mengirim URL gambar "kosong" milik temanya
+sendiri — terlihat langsung di produksi (`/api/anime/search?q=swallowed&sources=animeku`):
+
+```
+"title": "Dbs"
+"image": "https://ww2.animeku.lol/wp-content/themes/animekulol/assets/kosong.png"
+```
+
+URL itu **truthy**, jadi `visibleCards()` menganggap kartunya berposter. Dua akibatnya:
+
+1. Kartu tampil sebagai **kotak kosong** — persis yang ingin dicegah aturan *"remove saja"*.
+2. Enrichment **tidak pernah mencari poster pengganti**, karena `image` sudah dianggap terisi.
+   Poster yang sebenarnya tersedia di TVmaze tidak pernah dicari.
+
+**Perbaikan.** `server/lib/placeholder-image.js` menormalkan URL seperti itu menjadi `null` di
+sisi server, dipakai `imageSrc()` di AnimeKu & Oploverz. Karena datanya sudah bersih di hulu,
+seluruh jalur hilir (filter kartu, enrichment, hitungan tab) otomatis benar — tidak perlu
+menambal tiap tempat.
+
+| Pola | Dibuang |
+| --- | --- |
+| `…/assets/kosong.png` (folder tema) | ya |
+| `no-image.png`, `noimage.jpg`, `blank.gif` | ya |
+| `placeholder.png` | ya |
+| `the-placeholder-hero.jpg` (poster asli) | **tidak** |
+
+Pola sengaja sempit: versi pertama saya membuang setiap nama berkas yang memuat kata
+`placeholder`, dan tes menangkapnya sendiri (`the-placeholder-hero.jpg` ikut hilang). Pola yang
+terlalu lebar akan mengosongkan katalog, jadi yang dibuang hanya `placeholder.<ekstensi>`.
+
+**Verifikasi.** `npm test` **685 tes lulus** (2 tes baru). Delapan URL poster nyata dari produksi
+(TVmaze, AniList, MangaBaka, Kitsu, Bangumi, AniPop, Oploverz, Anime-Planet) diperiksa:
+**0 terbuang**. Mutasi mengembalikan `imageSrc` lama → gagal:
+*"animeku: imageSrc harus membuang placeholder"*.
+
 ### Perubahan perilaku (9 Des 2026 — putaran ketiga puluh tujuh: respons "tipis" tidak dibekukan CDN)
 
 Setelah poster terisi 16/16, sisa masalahnya ada di **cache**, bukan di pencarian. Respons **dingin**

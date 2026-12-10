@@ -40,6 +40,7 @@ import { applySubtitleEvidence } from '../lib/subtitle-evidence.js';
 import { SourceError, notFound } from '../lib/errors.js';
 import { encodeSlug } from '../lib/slug.js';
 import { mapLimit } from '../lib/concurrency.js';
+import { posterOrNull } from '../lib/placeholder-image.js';
 import {
     absoluteUrl, cleanText, clip, firstInt, parseEpisodeNumber, parseFormat,
     parseScore10, parseStatus, parseYear, stripSeason, titleKey,
@@ -136,7 +137,14 @@ function siteUrl(value, base) {
 
 function imageSrc($img, base) {
     const value = $img.attr('src') || $img.attr('data-src');
-    return value && !value.startsWith('data:') ? absoluteUrl(value, base) || null : null;
+    if (!value || value.startsWith('data:')) return null;
+    /*
+     * AnimeKu memakai `.../themes/animekulol/assets/kosong.png` untuk judul tanpa poster.
+     * URL itu truthy, jadi dulu lolos sebagai "punya gambar": kartu tampil sebagai kotak
+     * kosong dan pencarian poster pengganti tidak pernah dijalankan. Dikembalikan sebagai
+     * null supaya enrichment mencari poster sungguhan.
+     */
+    return posterOrNull(absoluteUrl(value, base) || null);
 }
 
 /** "Nonton <judul> Sub Indo HD" → judul. */
