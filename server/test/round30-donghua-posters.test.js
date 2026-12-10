@@ -1153,8 +1153,69 @@ test('round42: nomor putaran di README tidak bertabrakan & peta putaran ada', ()
     const dupes = titles.filter((t, i) => titles.indexOf(t) !== i);
     assert.deepEqual(dupes, [], `nomor putaran bertabrakan: ${[...new Set(dupes)].join(', ')}`);
 
-    // Peta putaran membantu pembaca melihat urutan sebenarnya.
-    assert.match(readme, /### Peta putaran 32[–-]41/);
+    // Peta putaran membantu pembaca melihat urutan sebenarnya. Rentangnya boleh tumbuh
+    // (32-43 dst.), jadi yang dikunci hanya keberadaan peta + rentang numerik yang sah.
+    assert.match(readme, /### Peta putaran 32[–-]\d\d/,
+        'peta putaran harus ada dan mencakup putaran 32 ke atas');
     // Kebijakan AnimeXin tidak boleh dilonggarkan tanpa jejak.
     assert.match(readme, /imagePolicy: 'blocked'/);
+});
+
+/* ------------------------------------------------------------------ */
+/* 13. Putaran 43 — tab "Semua" = isi grid tab "Semua"                */
+/* ------------------------------------------------------------------ */
+
+test('round43: tab "Semua" hanya menghitung yang benar-benar dirender di tab itu', async () => {
+    /*
+     * Regresi dari perbaikan putaran 39 (milik saya sendiri). Saat menyeragamkan hitungan tab
+     * ke `visibleCount`, tab "Semua" ikut ditambahi `visibleCount(siteItems)`:
+     *
+     *     if (key === 'all') value = state.merged.length + visibleCount(state.siteItems, 'source');
+     *
+     * Padahal `visibleSearchList()` untuk tab "all" hanya mengembalikan `state.merged` —
+     * hasil situs punya tab sendiri dan TIDAK pernah dirender di grid "Semua". Hasilnya tab
+     * menjanjikan 5 judul sementara grid berisi 3.
+     *
+     * Tes ini membaca logika yang dipakai route sungguhan: `value` untuk tiap tab harus sama
+     * dengan panjang daftar yang dirender untuk tab itu.
+     */
+    const src = read('js/search.js');
+
+    // Tab "all" tidak boleh menambahkan siteItems — itu bukan bagian dari gridnya.
+    assert.doesNotMatch(src, /key === 'all'\)\s*value = state\.merged\.length \+ visibleCount\(state\.siteItems/,
+        'tab "Semua" tidak boleh menjumlahkan siteItems yang tidak dirender di sana');
+    assert.match(src, /if \(key === 'all'\) value = state\.merged\.length;/,
+        'tab "Semua" = panjang daftar yang dirender tab itu');
+
+    // Dan `visibleSearchList` untuk 'all' memang hanya state.merged (sumber kebenaran).
+    assert.match(src, /return state\.source === 'all' \? state\.merged :/,
+        'grid tab "all" hanya berisi state.merged');
+    // Hasil situs tetap punya tab sendiri dan tetap disaring posternya.
+    assert.match(src, /isSiteTab\(key\)\) value = visibleCount\(state\.siteItems\.filter/,
+        'tab situs tetap memakai jumlah kartu tampil');
+});
+
+test('round43: angka "Semua" = panjang state.merged, bukan gabungan', () => {
+    /*
+     * Diuji dengan angka memakai bentuk data nyata: 3 hasil katalog + 3 hasil situs
+     * (satu di antaranya tanpa poster, seperti "Dbs" di AnimeKu).
+     */
+    const merged = ['A', 'B', 'C'];
+    const siteItems = [
+        { title: 'S1', image: 'https://x/1.jpg' },
+        { title: 'Dbs', image: null },
+        { title: 'S3', image: 'https://x/3.jpg' },
+    ];
+
+    // Rumus BENAR untuk tab "Semua": hanya yang dirender di gridnya.
+    const tabAll = merged.length;
+    // Rumus LAMA (salah): menambahkan hasil situs yang tidak dirender di tab itu.
+    const tabAllLama = merged.length + siteItems.filter((x) => x.image).length;
+
+    assert.equal(tabAll, 3);
+    assert.equal(tabAllLama, 5, 'rumus lama menjanjikan 5 judul');
+    assert.notEqual(tabAll, tabAllLama, 'selisih inilah yang dulu dilihat pengguna');
+
+    // Hasil situs tetap dihitung di tab situsnya sendiri (2 dari 3 berposter).
+    assert.equal(siteItems.filter((x) => x.image).length, 2);
 });

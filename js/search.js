@@ -272,7 +272,12 @@ function renderSearch({ append = null } = {}) {
     $$('[data-count]', tabsEl).forEach((el) => {
         const key = el.dataset.count;
         let value;
-        if (key === 'all') value = state.merged.length + visibleCount(state.siteItems, 'source');
+        /*
+         * Tab "Semua" hanya menampilkan `state.merged` (lihat `visibleSearchList()`); hasil
+         * situs punya tab sendiri. Menambahkan `siteItems` di sini membuat tab menulis angka
+         * lebih besar daripada isi grid — mis. "Semua (5)" padahal 3 kartu. Putaran 43.
+         */
+        if (key === 'all') value = state.merged.length;
         else if (isSiteTab(key)) value = visibleCount(state.siteItems.filter((anime) => siteOfSuggestion(anime) === siteOfTab(key)), 'source');
         else value = (state.bySource[key] || []).length;
         el.textContent = String(value);

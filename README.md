@@ -1933,7 +1933,7 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
-### Peta putaran 32–41 (poster donghua & keselarasan angka, Des 2026)
+### Peta putaran 32–43 (poster donghua & keselarasan angka, Des 2026)
 
 Bagian-bagian di bawah ditulis berurutan saat tiap perbaikan dikerjakan, jadi nomornya tidak selalu
 berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
@@ -1947,6 +1947,7 @@ berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
 | 38 | Panel yang seluruhnya tanpa poster disebut, bukan hilang diam-diam | 0 panel hilang tanpa keterangan |
 | 40 | Placeholder tema (`kosong.png`) bukan poster | `Dbs` → `image: null` |
 | 41 | Angka tab = kartu yang tampil | tab "AnimeKu (3)" → (2) |
+| 43 | Tab "Semua" = isi grid tab itu (regresi dari 41) | "Semua (5)" → (3) |
 
 Yang **tidak** berubah sepanjang putaran ini: kebijakan `imagePolicy: 'blocked'` untuk AnimeXin,
 tanpa proxy gambar dan tanpa spoof Referer. Poster TVmaze (CC BY-SA) tetap dikreditkan di footer
@@ -1982,6 +1983,36 @@ gagal dimuat tetap sama.
 supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di Node, yang membuat
 aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
 gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
+
+### Perubahan perilaku (10 Des 2026 — putaran keempat puluh tiga: tab "Semua" = isi grid tab itu)
+
+Perbaikan putaran 41 (angka tab = kartu yang tampil) membawa satu regresi buatan sendiri. Saat
+menyeragamkan semua hitungan ke `visibleCount()`, tab "Semua" ikut ditambahi hasil situs:
+
+```js
+if (key === 'all') value = state.merged.length + visibleCount(state.siteItems, 'source');
+```
+
+Padahal tab "Semua" **hanya** merender `state.merged`:
+
+```js
+return state.source === 'all' ? state.merged : state.bySource[state.source] || [];
+```
+
+Hasil situs punya tab sendiri (`AnimeKu`, `Oploverz`) dan tidak pernah muncul di grid "Semua".
+Akibatnya tab menjanjikan **5** judul sementara gridnya berisi **3**.
+
+**Perbaikan.** Tab "Semua" kembali memakai panjang daftar yang benar-benar dirender di tab itu.
+Tab situs tetap memakai `visibleCount()` (jumlah kartu tampil), jadi keduanya konsisten dengan
+gridnya masing-masing.
+
+| Tab | Angka | Isi grid |
+| --- | --- | --- |
+| Semua | `state.merged.length` (3) | 3 kartu |
+| AnimeKu | `visibleCount(...)` (2 dari 3) | 2 kartu (1 tanpa poster dibuang) |
+
+**Verifikasi.** `npm test` **691 tes lulus** (2 tes baru). Mutasi mengembalikan rumus gabungan →
+gagal: *"tab \"Semua\" tidak boleh menjumlahkan siteItems yang tidak dirender di sana"*.
 
 ### Perubahan perilaku (10 Des 2026 — putaran keempat puluh satu: angka tab = kartu yang tampil)
 
