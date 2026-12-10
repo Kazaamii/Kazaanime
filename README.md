@@ -1964,6 +1964,38 @@ supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di 
 aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
 gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
 
+### Perubahan perilaku (10 Des 2026 — putaran ketiga puluh sembilan: angka tab = kartu yang tampil)
+
+Halaman pencarian menampilkan jumlah judul di tiap tab, tetapi angkanya dihitung dari daftar
+**mentah**:
+
+```js
+// hitungan tab
+value = state.siteItems.filter(...).length;
+// grid di bawahnya
+renderCards(grid, list, { variant: 'source' });   // → visibleCards() membuang kartu tanpa poster
+```
+
+Karena tab situs merender dengan `variant: 'source'`, kartu tanpa poster **dibuang** dari grid
+tetapi **tetap dihitung** di tab. Tab menulis "AnimeKu (5)" padahal hanya 4 kartu yang tampil.
+
+Selisih ini bukan teori: `/api/anime/browse?source=animeku` mengirim judul `Dbs` dengan
+`image: null` — satu judul tanpa poster yang tetap ikut dihitung.
+
+**Perbaikan.** `visibleCount(list, variant)` ditambahkan di `js/ui/card.js` sebagai satu sumber
+kebenaran, dan dipakai untuk hitungan `Semua`, tiap tab situs, ringkasan per situs, serta subtitle.
+Angka dan isi grid kini berasal dari fungsi yang sama, jadi tidak bisa berbeda lagi.
+
+| Tempat | Sebelum | Sesudah |
+| --- | --- | --- |
+| Tab situs | `filter(...).length` (3) | `visibleCount(...)` (2) |
+| Ringkasan "· AnimeKu (n)" | mentah | jumlah tampil |
+| Subtitle "{site} — n judul" | mentah | jumlah tampil |
+
+**Verifikasi.** `npm test` **687 tes lulus** (2 tes baru). Tes memakai data bentuk nyata
+(3 judul, 1 dengan `image: null`): tab harus menulis **2**, bukan 3. Mutasi mengembalikan panjang
+mentah → gagal: *"panjang mentah untuk tab situs sudah tidak boleh dipakai"*.
+
 ### Perubahan perilaku (10 Des 2026 — putaran ketiga puluh delapan: placeholder tema bukan poster)
 
 Sumber situs tidak selalu punya poster. AnimeKu lalu mengirim URL gambar "kosong" milik temanya

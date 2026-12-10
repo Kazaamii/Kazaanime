@@ -167,6 +167,22 @@ export function summarizePanels(panels, variant) {
     return { filled, missing, onlyFiltered };
 }
 
+/**
+ * Jumlah kartu yang akan benar-benar tampil untuk sekumpulan judul.
+ *
+ * Dipakai untuk hitungan tab & ringkasan di halaman pencarian. Dulu angka-angka itu memakai
+ * `.length` mentah sementara grid merender lewat `visibleCards()`, sehingga tab menulis
+ * "AnimeKu (5)" padahal hanya 4 kartu yang tampil — kartu tanpa poster dibuang, hitungannya
+ * tidak. Satu sumber kebenaran supaya angka dan isi grid tidak pernah berbeda.
+ *
+ * @param {any[]} list
+ * @param {string} variant
+ * @returns {number}
+ */
+export function visibleCount(list, variant) {
+    return visibleCards(list, variant).length;
+}
+
 export function renderCards(grid, list, { variant = 'default', isBookmarked = () => false, episodeOf } = {}) {
     if (!grid) return;
     grid.innerHTML = cardsHTML(visibleCards(list, variant), { variant, isBookmarked, episodeOf });
