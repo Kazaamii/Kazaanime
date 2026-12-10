@@ -2001,6 +2001,14 @@ terlalu lebar akan mengosongkan katalog, jadi yang dibuang hanya `placeholder.<e
 **0 terbuang**. Mutasi mengembalikan `imageSrc` lama → gagal:
 *"animeku: imageSrc harus membuang placeholder"*.
 
+**Hasil di produksi setelah deploy** (`2026-12-10T03:47Z`): judul `Dbs` yang sebelumnya membawa
+`…/assets/kosong.png` kini dikirim dengan `"image": null`. Kartunya tidak lagi tampil sebagai kotak
+kosong, dan pencarian poster penggantinya akhirnya bisa berjalan. Judul lain di respons yang sama
+tidak berubah satu pun (`static.anipop.xyz`, `oploverz.ch/wp-content/uploads/`, dsb. tetap utuh) —
+bukti bahwa pola tidak terlalu lebar. Kebetulan respons itu juga memuat
+`oploverz.ch/wp-content/uploads/2024/07/…jpg` yang **tidak** dibuang meski berada di jalur
+`wp-content`: hanya `/themes/<tema>/assets/` yang dianggap aset tema.
+
 ### Perubahan perilaku (9 Des 2026 — putaran ketiga puluh tujuh: respons "tipis" tidak dibekukan CDN)
 
 Setelah poster terisi 16/16, sisa masalahnya ada di **cache**, bukan di pencarian. Respons **dingin**
