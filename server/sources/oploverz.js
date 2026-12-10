@@ -27,6 +27,7 @@ import {
     absoluteUrl, cleanText, clip, firstInt, parseEpisodeNumber, parseFormat,
     parseScore10, parseStatus, parseYear, stripSeason, titleKey,
 } from '../lib/text.js';
+import { posterOrNull } from '../lib/placeholder-image.js';
 
 export const ID = 'oploverz';
 export const NAME = 'Oploverz';
@@ -63,7 +64,9 @@ function siteUrl(value, base) {
 
 function imageSrc($img, base) {
     const value = $img.attr('src') || $img.attr('data-src') || $img.attr('data-lazy-src');
-    return value && !value.startsWith('data:') ? absoluteUrl(value, base) || null : null;
+    if (!value || value.startsWith('data:')) return null;
+    // Placeholder tema (mis. `blank.gif`) bukan poster — biarkan enrichment mencarinya.
+    return posterOrNull(absoluteUrl(value, base) || null);
 }
 
 /** `/series/<slug>/` → slug. */
