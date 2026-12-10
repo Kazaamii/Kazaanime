@@ -47,7 +47,8 @@ test('homepage merender panel per situs tanpa pemeriksaan episode', () => {
 test('panel bisa dibuka lebih banyak dan menautkan Lihat Semua', () => {
     assert.match(homeJs, /const subIndoExpanded = new Set\(\)/);
     assert.match(homeJs, /data-action="expand-subindo-source" data-source="\$\{source\.id\}"/);
-    assert.match(homeJs, /Tampilkan lebih banyak \(\$\{all\.length\}\)/);
+    // Putaran 45: angka = kartu yang benar-benar tampil (`shown`), bukan panjang mentah.
+    assert.match(homeJs, /Tampilkan lebih banyak \(\$\{shown\}\)/);
     assert.match(homeJs, /Tampilkan lebih sedikit/);
     assert.match(homeJs, /class="see-all subindo-source-more"/);
     assert.match(homeJs, /Lihat Semua/);
@@ -80,7 +81,8 @@ test('panel kosong tetap memakai satu baris ringkas + tautan buka situs', () => 
     assert.match(homeJs, /class="subindo-empty/);
     assert.match(homeJs, /const homeUrl = safeHomeUrl\(source\.homeUrl\)/);
     assert.match(homeJs, /rel="noopener noreferrer"/);
-    assert.match(homeJs, /const status = sourceStatusLabel\(source, all\.length\)/);
+    // Putaran 45: label panel memakai jumlah kartu tampil, bukan `all.length` mentah.
+    assert.match(homeJs, /const status = sourceStatusLabel\(source, shown\)/);
     assert.match(subindoStateJs, /export function sourceStatusLabel\(/);
     assert.match(componentsCss, /\.subindo-empty\{/);
     assert.match(componentsCss, /\.subindo-empty\.is-policy\{/);

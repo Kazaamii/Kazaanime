@@ -659,7 +659,8 @@ test('round32: kartu sumber tanpa poster DILEWATI, bukan ditampilkan sebagai kot
 
 test('round32: hitungan judul di panel memakai jumlah kartu yang tampil', () => {
     const src = read('js/home.js');
-    assert.match(src, /visibleCount\(source\.items\)/, 'hitungan panel harus jumlah yang tampil');
+    // Putaran 45: signature eksplisit + `shown` dihitung sekali per panel.
+    assert.match(src, /visibleCount\(source\.items, 'source'\)/, 'hitungan panel harus jumlah yang tampil');
     // Putaran 37: aturan "panel kosong" pindah ke `summarizePanels` di js/ui/card.js agar bisa
     // diuji dengan ANGKA (lihat tes round37). home.js kini memanggilnya, bukan menghitung lokal.
     assert.match(src, /summarizePanels\(panels, 'source'\)/, 'panel kosong ditentukan summarizePanels');
@@ -1307,4 +1308,87 @@ test('round44: katalog memakai jumlah kartu tampil untuk hitungan & empty-state'
     // Empty-state.
     assert.match(src, /!runtime\.items\.length \|\| !visibleCount\(runtime\.items, 'catalog'\)/,
         'bagian yang semua kartunya tersaring harus menampilkan pesan');
+});
+
+/* ------------------------------------------------------------------ */
+/* 15. Putaran 45 — panel Sub Indo: angka & diagnosis = kartu tampil   */
+/* ------------------------------------------------------------------ */
+
+test('round45: angka panel Sub Indo memakai kartu yang tampil, bukan panjang mentah', async () => {
+    /*
+     * Pola yang sama seperti putaran 41/43/44, kali ini di beranda. Panel Sub Indo dirender
+     * dengan `variant: 'source'`, tetapi LIMA angka/percabangan memakai `all.length` mentah:
+     * ringkasan "N judul", label panel, syarat tombol "Tampilkan lebih banyak", angka di
+     * tombol itu, dan penanda `is-empty`.
+     *
+     * Data nyata: AnimeKu mengirim "Dbs" dengan `image: null`.
+     */
+    const { visibleCount } = await import('../../js/ui/card.js');
+    const items = [
+        { title: 'Sora Wa Akai Kawa', image: 'https://static.anipop.xyz/a.jpg' },
+        { title: 'Dbs', image: null },
+        { title: 'One Piece', image: 'https://static.anipop.xyz/b.jpg' },
+    ];
+    assert.equal(items.length, 3, 'data mentah 3 judul');
+    assert.equal(visibleCount(items, 'source'), 2, 'yang tampil hanya 2');
+
+    const home = read('js/home.js');
+    // Ringkasan "N situs · N judul".
+    assert.match(home, /sum \+ visibleCount\(source\.items, 'source'\)/,
+        'ringkasan total harus jumlah kartu tampil');
+    // Label panel + tombol.
+    assert.match(home, /const shown = visibleCount\(all, 'source'\);/,
+        'panel harus menghitung kartu tampil sekali di awal');
+    assert.match(home, /sourceStatusLabel\(source, shown\)/, 'label panel memakai jumlah tampil');
+    assert.match(home, /Tampilkan lebih banyak \(\$\{shown\}\)/, 'angka di tombol memakai jumlah tampil');
+    assert.match(home, /subindo-source\$\{shown \? '' : ' is-empty'\}/, 'penanda kosong memakai jumlah tampil');
+    // Panjang mentah tidak boleh kembali untuk angka-angka itu.
+    assert.doesNotMatch(home, /sourceStatusLabel\(source, all\.length\)/,
+        'label panel tidak boleh memakai panjang mentah');
+    assert.doesNotMatch(home, /Tampilkan lebih banyak \(\$\{all\.length\}\)/,
+        'tombol tidak boleh memakai panjang mentah');
+});
+
+test('round45: panel yang semua judulnya tanpa poster tidak dibilang "situs kosong"', async () => {
+    /*
+     * "Situs tidak mengirim judul" dan "judulnya ada tetapi tanpa poster" adalah dua keadaan
+     * berbeda. Dulu keduanya memakai kalimat yang sama, jadi pengguna mengira situsnya kosong
+     * padahal datanya ada.
+     */
+    /*
+     * `subindo-state.js` mengimpor `friendlyError` dari `api/http.js`, yang memakai `window`
+     * di level modul. Stub minimal ini meniru yang dibutuhkan (dispatchEvent/addEventListener)
+     * supaya fungsi murni di dalamnya bisa diuji tanpa DOM sungguhan.
+     */
+    globalThis.window ??= {
+        dispatchEvent: () => true,
+        addEventListener: () => {},
+        sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    };
+    const { sourceDiagnosis } = await import('../../js/ui/subindo-state.js');
+
+    const posterless = sourceDiagnosis({ items: [{ image: null }] }, { posterless: true });
+    const benarKosong = sourceDiagnosis({ items: [] }, { posterless: false });
+
+    assert.match(posterless, /belum ada yang punya poster/,
+        'kasus tanpa poster harus menjelaskan sebabnya');
+    assert.match(benarKosong, /tidak mengirim judul/,
+        'situs yang benar-benar kosong tetap memakai kalimat lama');
+    assert.notEqual(posterless, benarKosong, 'dua keadaan berbeda tidak boleh memakai pesan yang sama');
+
+    /*
+     * Galat & stale tetap MENANG atas penjelasan poster — pesan galatnya tidak boleh tertimpa
+     * kalimat "belum ada yang punya poster". (Pesan `friendlyError` untuk tiap `kind` generik,
+     * jadi yang diuji adalah "bukan pesan poster", bukan kata tertentu.)
+     */
+    const denganGalat = sourceDiagnosis({ error: { kind: 'timeout' } }, { posterless: true });
+    assert.doesNotMatch(denganGalat, /belum ada yang punya poster/,
+        'galat jaringan tidak boleh dilaporkan sebagai masalah poster');
+    assert.equal(denganGalat, sourceDiagnosis({ error: { kind: 'timeout' } }), 
+        'pesan galat harus sama seperti tanpa flag posterless');
+    assert.match(sourceDiagnosis({ stale: true }, { posterless: true }), /cache/);
+
+    // home.js harus benar-benar meneruskan flag itu.
+    assert.match(read('js/home.js'), /sourceDiagnosis\(source, \{ posterless \}\)/);
+    assert.match(read('js/home.js'), /const posterless = Array\.isArray\(source\.items\)/);
 });

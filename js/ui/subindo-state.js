@@ -41,8 +41,14 @@ export function sourceStatusLabel(source, count = 0) {
  * Satu kalimat diagnosis untuk panel tanpa judul.
  * Pesan backend dipakai apa adanya lewat `friendlyError` agar sebabnya spesifik.
  */
-export function sourceDiagnosis(source) {
+export function sourceDiagnosis(source, { posterless = false } = {}) {
     if (source?.error) return friendlyError(source.error);
     if (source?.stale) return 'Menampilkan cache karena feed belum berhasil diperbarui.';
+    /*
+     * Putaran 45: "situs tidak mengirim judul" dan "judulnya ada tetapi tanpa poster" adalah
+     * dua keadaan berbeda. Dulu keduanya memakai kalimat yang sama, sehingga pengguna mengira
+     * situsnya kosong padahal datanya ada — hanya posternya yang belum ketemu.
+     */
+    if (posterless) return 'Judulnya ada di situs, tetapi belum ada yang punya poster sehingga tidak ditampilkan.';
     return 'Situs tidak mengirim judul untuk panel ini saat halaman diperiksa.';
 }

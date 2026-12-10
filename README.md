@@ -1933,7 +1933,7 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
-### Peta putaran 32–44 (poster donghua & keselarasan angka, Des 2026)
+### Peta putaran 32–45 (poster donghua & keselarasan angka, Des 2026)
 
 Bagian-bagian di bawah ditulis berurutan saat tiap perbaikan dikerjakan, jadi nomornya tidak selalu
 berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
@@ -1949,6 +1949,7 @@ berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
 | 41 | Angka tab = kartu yang tampil | tab "AnimeKu (3)" → (2) |
 | 43 | Tab "Semua" = isi grid tab itu (regresi dari 41) | "Semua (5)" → (3) |
 | 44 | Grid kosong selalu punya penjelasan (pencarian & katalog) | pesan muncul, angka = kartu tampil |
+| 45 | Panel Sub Indo = kartu tampil + diagnosis dibedakan | "3 judul" → (2); "situs kosong" → "tanpa poster" |
 
 Yang **tidak** berubah sepanjang putaran ini: kebijakan `imagePolicy: 'blocked'` untuk AnimeXin,
 tanpa proxy gambar dan tanpa spoof Referer. Poster TVmaze (CC BY-SA) tetap dikreditkan di footer
@@ -1984,6 +1985,40 @@ gagal dimuat tetap sama.
 supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di Node, yang membuat
 aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
 gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
+
+### Perubahan perilaku (10 Des 2026 — putaran keempat puluh lima: panel Sub Indo = kartu tampil)
+
+Pola yang sama untuk terakhir kalinya di beranda. Panel Sub Indo dirender dengan
+`variant: 'source'` (kartu tanpa poster dibuang), tetapi **lima** angka/percabangan memakai
+`all.length` mentah:
+
+| Tempat | Dulu | Sekarang |
+| --- | --- | --- |
+| Ringkasan "{n} situs · {n} judul" | `items.length` | jumlah kartu tampil |
+| Label panel "{n} judul" | `sourceStatusLabel(source, all.length)` | `sourceStatusLabel(source, shown)` |
+| Syarat tombol "Tampilkan lebih banyak" | `all.length > limit` | `shown > limit` |
+| Angka di tombol itu | `(${all.length})` | `(${shown})` |
+| Penanda `is-empty` | `all.length ? '' : ' is-empty'` | `shown ? '' : ' is-empty'` |
+
+**Kasus terburuknya bukan angka, melainkan diagnosis.** Panel yang datanya ADA tetapi seluruh
+judulnya tanpa poster jatuh ke `renderSubIndoEmpty()` dan diberi kalimat *"Situs tidak mengirim
+judul untuk panel ini"* — pengguna mengira situsnya kosong padahal judulnya ada, hanya posternya
+belum ketemu. Sekarang dua keadaan itu dibedakan:
+
+| Keadaan | Pesan |
+| --- | --- |
+| Situs benar-benar tidak mengirim judul | *"Situs tidak mengirim judul untuk panel ini…"* |
+| Judul ada, semua tanpa poster | *"Judulnya ada di situs, tetapi belum ada yang punya poster…"* |
+| Ada galat / data stale | pesan galat & cache tetap menang atas keduanya |
+
+**Bug sampingan yang ikut ditemukan.** `home.js` punya deklarasi **lokal** `visibleCount(items)`
+yang menutupi versi `card.js`. Fungsi lokal itu mengabaikan argumen kedua, jadi pemanggilan
+`visibleCount(list, 'source')` tetap "berhasil" tetapi memakai implementasi lain. Deklarasi
+ganda itu dihapus; sekarang hanya ada satu implementasi, dengan `variant` eksplisit.
+
+**Verifikasi.** `npm test` **696 tes lulus** (2 tes baru). Tiga mutasi diuji dan semuanya gagal:
+label panel kembali ke `all.length`, total kembali ke panjang mentah, dan kalimat diagnosis
+kembali generik.
 
 ### Perubahan perilaku (10 Des 2026 — putaran keempat puluh empat: grid kosong selalu punya penjelasan)
 
