@@ -188,10 +188,10 @@ function renderSubIndoSources(sources) {
     subIndoRoot.innerHTML = String(html`${list.map((source, index) => {
         const all = Array.isArray(source.items) ? source.items : [];
         /*
-         * Putaran 45: `shown` = kartu yang benar-benar dirender (poster ada). `all` tetap
-         * dipakai untuk MEMOTONG daftar, `shown` dipakai untuk semua ANGKA dan percabangan.
-         * Panel yang datanya ada tetapi seluruhnya tanpa poster tidak boleh tampak seperti
-         * "situs tidak mengirim judul" — diagnosisnya berbeda.
+         * Putaran 45: `shown` = kartu yang benar-benar dirender (poster ada), dipakai untuk
+         * semua ANGKA dan percabangan. Panel yang datanya ada tetapi seluruhnya tanpa poster
+         * tidak boleh tampak seperti "situs tidak mengirim judul" — diagnosisnya berbeda.
+         * (Putaran 48: pemotongan daftar juga memakai kartu tampil — lihat di bawah.)
          */
         const shown = visibleCount(all, 'source');
         const expanded = subIndoExpanded.has(source.id);
@@ -227,8 +227,25 @@ function renderSubIndoSources(sources) {
         const grid = [...subIndoRoot.querySelectorAll('[data-subindo-source-grid]')]
             .find((element) => element.dataset.subindoSourceGrid === source.id);
         if (!grid) return;
+        /*
+         * Putaran 48 — potong dari kartu yang TAMPIL, bukan dari daftar mentah.
+         *
+         * `renderCards(..., 'source')` membuang kartu tanpa poster, tetapi `slice()` di sini
+         * memotong daftar MENTAH lebih dulu. Judul tanpa poster jadi memakan jatah pratinjau,
+         * dan pada kasus terburuk panel tampil KOSONG:
+         *
+         *   previewLimit = 6, data 12 judul, 6 pertama tanpa poster
+         *     shown (header + ringkasan) = 6 judul
+         *     all.slice(0, 6).length     = 6  → masuk cabang renderCards, BUKAN pesan kosong
+         *     kartu dirender             = 0  → grid kosong tanpa penjelasan
+         *     canExpand = 6 > 6          = false → tidak ada tombol untuk membuka sisanya
+         *
+         * Enam judul berposter ada di data tetapi tidak bisa dijangkau. Saring dulu, baru potong,
+         * supaya isi grid sama dengan angka yang sudah dipakai header/ringkasan.
+         */
         const all = Array.isArray(source.items) ? source.items : [];
-        const items = subIndoExpanded.has(source.id) ? all : all.slice(0, SUB_INDO_HOME_LIMIT);
+        const ready = visibleCards(all, 'source');
+        const items = subIndoExpanded.has(source.id) ? ready : ready.slice(0, SUB_INDO_HOME_LIMIT);
         if (items.length) {
             renderCards(grid, items, { variant: 'source', isBookmarked, episodeOf: latestEpisodeOf });
         } else {
