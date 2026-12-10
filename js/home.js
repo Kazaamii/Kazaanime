@@ -17,7 +17,7 @@
  */
 import { initLayout } from './ui/layout.js';
 import { createHeroSlider } from './ui/hero.js';
-import { renderCards, bindCardActions, syncBookmarkButtons, gridMessage, visibleCards, summarizePanels } from './ui/card.js';
+import { renderCards, bindCardActions, syncBookmarkButtons, gridMessage, visibleCards, visibleCount, summarizePanels } from './ui/card.js';
 import { renderSchedule, renderScheduleSkeleton } from './ui/schedule.js';
 import { setSectionNote } from './ui/notice.js';
 import { showSkeleton, skeletonCards } from './ui/skeleton.js';
@@ -138,7 +138,12 @@ function renderSubIndoSummary(sources) {
         subIndoStatus.textContent = 'Tidak ada sumber Sub Indo yang aktif.';
         return;
     }
-    const total = list.reduce((sum, source) => sum + (Array.isArray(source.items) ? source.items.length : 0), 0);
+    /*
+     * Putaran 45: jumlah judul memakai kartu yang BENAR-BENAR tampil. Panel dirender dengan
+     * `variant: 'source'` yang membuang kartu tanpa poster, jadi menjumlahkan `items.length`
+     * mentah membuat ringkasan menyebut lebih banyak judul daripada yang terlihat.
+     */
+    const total = list.reduce((sum, source) => sum + visibleCount(source.items, 'source'), 0);
     // Nama situs cukup di status: paragraf intro dihapus 24 Okt 2026 (permintaan pengguna).
     subIndoStatus.textContent = `${list.map((source) => source.name).join(' · ')} — ${list.length} situs · ${total} judul`;
 }
@@ -150,12 +155,14 @@ function renderSubIndoSummary(sources) {
  */
 function renderSubIndoEmpty(grid, source) {
     const policyStop = isPolicyStop(source);
+    // Data ada tetapi seluruh kartunya tanpa poster -> sebabnya beda dari "situs kosong".
+    const posterless = Array.isArray(source.items) && source.items.length > 0 && !visibleCount(source.items, 'source');
     const homeUrl = safeHomeUrl(source.homeUrl);
     const iconName = policyStop ? 'lock' : source.error ? 'triangle-alert' : 'inbox';
     grid.innerHTML = String(html`
         <p class="subindo-empty${policyStop ? ' is-policy' : ''}">
             <span class="subindo-empty-icon" aria-hidden="true">${icon(iconName)}</span>
-            <span class="subindo-empty-text">${sourceDiagnosis(source)}</span>
+            <span class="subindo-empty-text">${sourceDiagnosis(source, { posterless })}</span>
             <span class="subindo-empty-actions">
                 ${homeUrl ? html`<a class="subindo-empty-link" href="${homeUrl}" target="_blank" rel="noopener noreferrer">${icon('external-link')} Buka situs</a>` : ''}
                 ${source.error ? html`<button type="button" class="subindo-retry" data-action="retry-subindo-source" data-source="${source.id}">${icon('refresh-cw')} Coba lagi</button>` : ''}
@@ -180,12 +187,19 @@ function renderSubIndoSources(sources) {
 
     subIndoRoot.innerHTML = String(html`${list.map((source, index) => {
         const all = Array.isArray(source.items) ? source.items : [];
+        /*
+         * Putaran 45: `shown` = kartu yang benar-benar dirender (poster ada). `all` tetap
+         * dipakai untuk MEMOTONG daftar, `shown` dipakai untuk semua ANGKA dan percabangan.
+         * Panel yang datanya ada tetapi seluruhnya tanpa poster tidak boleh tampak seperti
+         * "situs tidak mengirim judul" — diagnosisnya berbeda.
+         */
+        const shown = visibleCount(all, 'source');
         const expanded = subIndoExpanded.has(source.id);
-        const canExpand = all.length > SUB_INDO_HOME_LIMIT;
+        const canExpand = shown > SUB_INDO_HOME_LIMIT;
         const trouble = Boolean(source.error);
-        const status = sourceStatusLabel(source, all.length);
+        const status = sourceStatusLabel(source, shown);
         return html`
-            <section class="subindo-source${all.length ? '' : ' is-empty'}" data-subindo-source="${source.id}" aria-labelledby="subindo-source-title-${index}">
+            <section class="subindo-source${shown ? '' : ' is-empty'}" data-subindo-source="${source.id}" aria-labelledby="subindo-source-title-${index}">
                 <div class="subindo-source-header">
                     <h3 id="subindo-source-title-${index}">${source.name}</h3>
                     <span class="subindo-source-count ${trouble || source.stale ? 'is-stale' : ''}">${status}</span>
@@ -203,7 +217,7 @@ function renderSubIndoSources(sources) {
                 <div class="anime-grid" data-subindo-source-grid="${source.id}" aria-busy="false"></div>
                 ${canExpand ? html`<div class="subindo-source-foot">
                     <button type="button" class="btn-load-more subindo-expand" data-action="expand-subindo-source" data-source="${source.id}" aria-expanded="${expanded ? 'true' : 'false'}">
-                        ${expanded ? 'Tampilkan lebih sedikit' : `Tampilkan lebih banyak (${all.length})`}
+                        ${expanded ? 'Tampilkan lebih sedikit' : `Tampilkan lebih banyak (${shown})`}
                     </button>
                 </div>` : ''}
             </section>`;
@@ -665,14 +679,6 @@ function writeDonghuaCache(panels) {
     }
 }
 
-/**
- * Jumlah kartu yang benar-benar tampil. Kartu sumber tanpa poster dilewati (putaran 32:
- * "jika tidak bisa diperbaiki maka remove saja"), jadi hitungannya harus sama.
- */
-function visibleCount(items) {
-    return visibleCards(items, 'source').length;
-}
-
 function setDonghuaNote(text, { retry = false } = {}) {
     if (!donghuaNote) return;
     if (!text) {
@@ -709,7 +715,7 @@ function renderDonghuaPanels(panels) {
         <section class="subindo-source donghua-site" data-donghua-source="${source.id}">
             <div class="subindo-source-header">
                 <h3>${source.name}</h3>
-                <span class="subindo-source-count">${visibleCount(source.items)} judul</span>
+                <span class="subindo-source-count">${visibleCount(source.items, 'source')} judul</span>
                 <a class="see-all subindo-source-more" href="${katalogUrl({ source: source.id, filter: 'donghua' })}">Lihat Semua ${icon('chevron-right')}</a>
             </div>
             <div class="anime-grid" data-donghua-grid="${source.id}" aria-busy="false"></div>
