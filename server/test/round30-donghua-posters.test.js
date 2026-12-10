@@ -1066,3 +1066,48 @@ test('round38: sumber situs mengembalikan null untuk placeholder (bukan URL koso
             `${name}: helper bersama harus diimpor`);
     }
 });
+
+/* ------------------------------------------------------------------ */
+/* 11. Putaran 39 — angka di halaman pencarian = kartu yang tampil    */
+/* ------------------------------------------------------------------ */
+
+test('round39: hitungan tab & ringkasan memakai jumlah kartu yang tampil', async () => {
+    /*
+     * Bug nyata: tab situs merender lewat `variant: 'source'` sehingga `visibleCards()`
+     * membuang kartu tanpa poster (aturan "remove saja"), tetapi hitungan tab memakai
+     * `.length` mentah. Hasilnya tab menulis "AnimeKu (3)" padahal hanya 2 kartu tampil.
+     *
+     * Data nyata pendukung: `/api/anime/browse?source=animeku` mengirim judul "Dbs" dengan
+     * `image: null` (sebelumnya placeholder `kosong.png`). Jadi selisih ini bukan teori.
+     */
+    const { visibleCount } = await import('../../js/ui/card.js');
+
+    const items = [
+        { title: 'Sora Wa Akai Kawa', image: 'https://static.anipop.xyz/a.jpg' },
+        { title: 'Dbs', image: null },                       // nyata: tanpa poster
+        { title: 'One Piece', image: 'https://static.anipop.xyz/b.jpg' },
+    ];
+
+    assert.equal(items.length, 3, 'data mentah berisi 3 judul');
+    assert.equal(visibleCount(items, 'source'), 2, 'tab situs harus menulis 2, bukan 3');
+    assert.equal(visibleCount([], 'source'), 0);
+    assert.equal(visibleCount(null, 'source'), 0, 'data belum ada tidak boleh melempar');
+
+    // Varian katalog juga menyaring; varian lain (search/default) tidak — perilaku lama tetap.
+    assert.equal(visibleCount(items, 'catalog'), 2);
+    assert.equal(visibleCount(items, 'search'), 3, 'varian search tidak pernah menyaring');
+});
+
+test('round39: halaman pencarian tidak lagi memakai panjang mentah untuk angka', () => {
+    const src = read('js/search.js');
+    // Hitungan tab, ringkasan per situs, dan subtitle wajib lewat visibleCount.
+    assert.match(src, /visibleCount\(state\.siteItems, 'source'\)/,
+        'hitungan "semua" & ringkasan harus jumlah tampil');
+    assert.match(src, /visibleCount\(state\.siteItems\.filter\(\(anime\) => siteOfSuggestion\(anime\) === siteOfTab\(key\)\), 'source'\)/,
+        'hitungan tab situs harus jumlah tampil');
+    assert.match(src, /visibleCount\(visibleSearchList\(\), 'source'\)/,
+        'subtitle tab situs harus jumlah tampil');
+    // Pola lama yang salah tidak boleh kembali.
+    assert.doesNotMatch(src, /state\.siteItems\.filter\(\(anime\) => siteOfSuggestion\(anime\) === siteOfTab\(key\)\)\.length/,
+        'panjang mentah untuk tab situs sudah tidak boleh dipakai');
+});

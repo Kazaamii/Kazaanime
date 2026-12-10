@@ -21,7 +21,7 @@
  *  - Request lama diabaikan jika user mengganti filter sebelum selesai.
  */
 import { initLayout } from './ui/layout.js';
-import { renderCards, appendCards, gridMessage, bindCardActions, syncBookmarkButtons } from './ui/card.js';
+import { renderCards, appendCards, gridMessage, bindCardActions, syncBookmarkButtons, visibleCount } from './ui/card.js';
 import { showSkeleton } from './ui/skeleton.js';
 import { setSectionNote } from './ui/notice.js';
 import { showToast } from './ui/toast.js';
@@ -261,11 +261,19 @@ function renderSiteResults() {
  * @param {{append?: {all: any[], kitsu?: any[], anilist?: any[]}|null}} [opts]
  */
 function renderSearch({ append = null } = {}) {
+    /*
+     * Putaran 39 — hitungan tab memakai jumlah kartu yang BENAR-BENAR TAMPIL.
+     *
+     * Tab situs merender dengan `variant: 'source'`, dan `visibleCards()` membuang kartu tanpa
+     * poster (aturan "remove saja"). Hitungannya dulu memakai panjang mentah, sehingga tab
+     * menulis angka yang lebih besar daripada kartu di bawahnya — mis. "AnimeKu (5)" padahal
+     * hanya 4 yang tampil. Sekarang keduanya memakai `visibleCards()` yang sama.
+     */
     $$('[data-count]', tabsEl).forEach((el) => {
         const key = el.dataset.count;
         let value;
-        if (key === 'all') value = state.merged.length + state.siteItems.length;
-        else if (isSiteTab(key)) value = state.siteItems.filter((anime) => siteOfSuggestion(anime) === siteOfTab(key)).length;
+        if (key === 'all') value = state.merged.length + visibleCount(state.siteItems, 'source');
+        else if (isSiteTab(key)) value = visibleCount(state.siteItems.filter((anime) => siteOfSuggestion(anime) === siteOfTab(key)), 'source');
         else value = (state.bySource[key] || []).length;
         el.textContent = String(value);
     });
@@ -280,13 +288,13 @@ function renderSearch({ append = null } = {}) {
      */
     const counts = SEARCH_SOURCE_ORDER.map((s) => `${SHORT_NAMES[s]} (${(state.bySource[s] || []).length})`).join(' + ');
     const perSite = SITE_SOURCES
-        .map((site) => `${SITE_LABELS[site]} (${state.siteItems.filter((anime) => siteOfSuggestion(anime) === site).length})`)
+        .map((site) => `${SITE_LABELS[site]} (${visibleCount(state.siteItems.filter((anime) => siteOfSuggestion(anime) === site), 'source')})`)
         .join(' + ');
-    const siteCount = state.siteItems.length ? ` · ${perSite}` : '';
+    const siteCount = visibleCount(state.siteItems, 'source') ? ` · ${perSite}` : '';
     if (isSiteTab(state.source)) {
         // Tab situs: dahulukan yang sedang dilihat, katalog tetap disebut sebagai ringkasan.
         const site = SITE_LABELS[siteOfTab(state.source)] || 'situs';
-        subtitleEl.textContent = `${site} — ${visibleSearchList().length} judul siap tonton · katalog: ${counts}`
+        subtitleEl.textContent = `${site} — ${visibleCount(visibleSearchList(), 'source')} judul siap tonton · katalog: ${counts}`
             + (failed.length ? ` · ${failed.map((s) => SHORT_NAMES[s]).join(', ')} tidak merespons` : '');
     } else {
         subtitleEl.textContent = `Ditemukan ${state.merged.length} di katalog${siteCount} — ${counts}`
