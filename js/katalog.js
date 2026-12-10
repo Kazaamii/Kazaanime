@@ -29,7 +29,7 @@
  * disembunyikan saat tab AnimeKu aktif — bukan pura-pura menyaring.
  */
 import { initLayout } from './ui/layout.js';
-import { renderCards, gridMessage, bindCardActions, syncBookmarkButtons } from './ui/card.js';
+import { renderCards, gridMessage, bindCardActions, syncBookmarkButtons, visibleCount } from './ui/card.js';
 import { showSkeleton } from './ui/skeleton.js';
 import { browseAnime, friendlyError, getUpcomingAnime } from './api/index.js';
 import { getSourceBrowse } from './api/sources.js';
@@ -388,7 +388,14 @@ function paintSection(runtime) {
 
     if (countEl) {
         countEl.hidden = !runtime.loaded;
-        countEl.textContent = runtime.loaded ? `${runtime.items.length}${runtime.hasNext ? '+' : ''} judul` : '';
+        /*
+         * Putaran 44: hitungan memakai kartu yang BENAR-BENAR tampil. Bagian dirender dengan
+         * `variant: 'catalog'`, dan `visibleCards()` membuang kartu tanpa poster, sehingga
+         * "3 judul" bisa menunjuk ke 2 kartu — angka dan isi grid tidak lagi cocok.
+         */
+        countEl.textContent = runtime.loaded
+            ? `${visibleCount(runtime.items, 'catalog')}${runtime.hasNext ? '+' : ''} judul`
+            : '';
     }
     if (seeAll) {
         // `seeAll: false` = bagian ini tidak punya halaman "Lihat Semua" (mis. HiAnime/AnimeXin,
@@ -400,7 +407,7 @@ function paintSection(runtime) {
         expandBtn.hidden = focused || !runtime.loaded || !hasMore;
         expandBtn.textContent = runtime.expanded
             ? 'Tampilkan lebih sedikit'
-            : `Tampilkan lebih banyak (${runtime.items.length}${runtime.hasNext ? '+' : ''})`;
+            : `Tampilkan lebih banyak (${visibleCount(runtime.items, 'catalog')}${runtime.hasNext ? '+' : ''})`;
         expandBtn.setAttribute('aria-expanded', runtime.expanded ? 'true' : 'false');
     }
     // Muat Lagi muncul saat daftar sudah dibuka penuh (expand atau ?filter=).
@@ -421,7 +428,12 @@ function paintSection(runtime) {
         });
         return;
     }
-    if (!runtime.items.length) {
+    /*
+     * Putaran 44: "kosong" diukur dari kartu yang benar-benar tampil, bukan panjang mentah.
+     * Bagian yang SEMUA judulnya tanpa poster dulu jatuh ke sini dengan grid kosong tanpa
+     * pesan — sama seperti bug tab situs di halaman pencarian.
+     */
+    if (!runtime.items.length || !visibleCount(runtime.items, 'catalog')) {
         gridMessage(grid, searching
             ? {
                 icon: 'search',

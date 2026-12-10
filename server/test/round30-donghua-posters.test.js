@@ -1219,3 +1219,92 @@ test('round43: angka "Semua" = panjang state.merged, bukan gabungan', () => {
     // Hasil situs tetap dihitung di tab situsnya sendiri (2 dari 3 berposter).
     assert.equal(siteItems.filter((x) => x.image).length, 2);
 });
+
+/* ------------------------------------------------------------------ */
+/* 14. Putaran 44 — tab situs yang semua hasilnya tanpa poster         */
+/* ------------------------------------------------------------------ */
+
+test('round44: tab situs tanpa satu pun poster menampilkan pesan, bukan grid kosong', async () => {
+    /*
+     * Bug nyata: pemicu empty-state di tab situs hanya `!list.length`. `list` berisi judul
+     * mentah, sedangkan `renderCards(..., variant: 'source')` membuang semua kartu tanpa
+     * poster. Jadi bila SETIAP hasil situs tanpa poster, grid berakhir kosong TANPA pesan —
+     * pengguna tidak tahu apakah pencarian berjalan, gagal, atau memang tidak ada hasil.
+     *
+     * Bentuk data ini nyata: AnimeKu mengirim "Dbs" dengan `image: null`.
+     */
+    const { visibleCards } = await import('../../js/ui/card.js');
+
+    const semuaTanpaPoster = [
+        { title: 'Dbs', image: null },
+        { title: 'Judul Lain', image: null },
+    ];
+    const sebagian = [{ title: 'Ada', image: 'https://x/a.jpg' }, { title: 'Dbs', image: null }];
+    const kosong = [];
+
+    // Aturan yang dipakai renderSearch: tampilkan pesan bila TIDAK ADA kartu yang akan tampil.
+    const harusPesan = (list) => !list.length || !visibleCards(list, 'source').length;
+
+    assert.equal(harusPesan(semuaTanpaPoster), true,
+        'semua tanpa poster -> harus ada pesan, bukan grid kosong');
+    assert.equal(harusPesan(kosong), true, 'benar-benar kosong -> tetap ada pesan');
+    assert.equal(harusPesan(sebagian), false, 'satu kartu berposter -> grid dirender normal');
+
+    // Dan pesannya harus membedakan dua sebab yang berbeda.
+    const src = read('js/search.js');
+    assert.match(src, /allPosterless/,
+        'pesan harus membedakan "tidak ada judul" dari "ada judul tetapi tanpa poster"');
+    assert.match(src, /belum berposter/,
+        'teks untuk kasus tanpa poster harus menjelaskan sebabnya');
+});
+
+test('round44: pemicu empty-state memakai kartu yang benar-benar tampil', () => {
+    const src = read('js/search.js');
+    // Harus ada pemeriksaan terhadap daftar yang sudah disaring.
+    assert.match(src, /const shownList = isSiteTab\(state\.source\) \? visibleCards\(list, 'source'\) : list;/,
+        'tab situs harus dihitung dari kartu tampil');
+    assert.match(src, /if \(!list\.length \|\| !shownList\.length\)/,
+        'empty-state dipicu juga saat semua kartu tersaring');
+    // Pola lama (hanya panjang mentah) tidak boleh jadi satu-satunya pemicu.
+    assert.doesNotMatch(src, /const list = visibleSearchList\(\);\s*\n\s*if \(!list\.length\) \{\s*\n\s*renderSearchEmpty\(\);/,
+        'pemicu lama tidak boleh kembali');
+});
+
+test('round44: katalog memakai jumlah kartu tampil untuk hitungan & empty-state', async () => {
+    /*
+     * Pola yang sama tiga kali di halaman katalog: kepala bagian menulis "N judul", tombol
+     * menulis "Tampilkan lebih banyak (N)", dan pemicu empty-state memakai `runtime.items.length`
+     * mentah — padahal render memakai `variant: 'catalog'` yang membuang kartu tanpa poster.
+     *
+     * 3 judul dengan 1 tanpa poster: UI menulis 3, grid berisi 2.
+     */
+    const { visibleCount } = await import('../../js/ui/card.js');
+    const items = [
+        { title: 'A', image: 'https://x/a.jpg' },
+        { title: 'Dbs', image: null },
+        { title: 'B', image: 'https://x/b.jpg' },
+    ];
+    assert.equal(items.length, 3, 'data mentah 3 judul');
+    assert.equal(visibleCount(items, 'catalog'), 2, 'yang tampil hanya 2');
+
+    const src = read('js/katalog.js');
+    /*
+     * Hitungan kepala bagian. Pola harus tahan terhadap pemecahan baris — versi pertama saya
+     * menulis satu regex panjang yang hanya cocok bila ekspresinya berada dalam SATU baris,
+     * sehingga mutasi (mengembalikan `runtime.items.length`) LOLOS. Yang diuji sekarang:
+     * berapa kali `visibleCount(runtime.items...)` muncul, dan bahwa panjang mentah tidak
+     * dipakai lagi untuk angka yang ditampilkan.
+     */
+    assert.match(src, /visibleCount\(runtime\.items, 'catalog'\)/,
+        'hitungan "N judul" harus jumlah kartu tampil');
+    assert.doesNotMatch(src, /\$\{runtime\.items\.length\}\$\{runtime\.hasNext/,
+        'panjang mentah tidak boleh dipakai untuk angka "N judul"');
+    assert.doesNotMatch(src, /Tampilkan lebih banyak \(\$\{runtime\.items\.length\}/,
+        'panjang mentah tidak boleh dipakai untuk angka di tombol');
+    // Tombol "Tampilkan lebih banyak".
+    assert.match(src, /Tampilkan lebih banyak \(\$\{visibleCount\(runtime\.items, 'catalog'\)\}/,
+        'angka di tombol harus jumlah kartu tampil');
+    // Empty-state.
+    assert.match(src, /!runtime\.items\.length \|\| !visibleCount\(runtime\.items, 'catalog'\)/,
+        'bagian yang semua kartunya tersaring harus menampilkan pesan');
+});

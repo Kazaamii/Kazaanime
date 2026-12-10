@@ -122,7 +122,9 @@ test('katalog.js: ringkas 6 kartu + tombol Tampilkan lebih banyak + Lihat Semua'
     // Tombol expand membuka sisa judul yang sudah dimuat, di dalam bagian itu.
     assert.match(pageJs, /data-expand aria-expanded="false" hidden>Tampilkan lebih banyak</);
     assert.match(pageJs, /\? 'Tampilkan lebih sedikit'/);
-    assert.match(pageJs, /: `Tampilkan lebih banyak \(\$\{runtime\.items\.length\}\$\{runtime\.hasNext \? '\+' : ''\}\)`/);
+    // Putaran 44: angka di tombol = jumlah kartu yang benar-benar tampil (varian 'catalog'
+    // membuang kartu tanpa poster), bukan panjang data mentah.
+    assert.match(pageJs, /: `Tampilkan lebih banyak \(\$\{visibleCount\(runtime\.items, 'catalog'\)\}\$\{runtime\.hasNext \? '\+' : ''\}\)`/);
     assert.match(pageJs, /runtime\.expanded = !runtime\.expanded;/);
     // Tautan bergaya section beranda tetap ada untuk daftar penuh.
     // Bagian boleh menunjuk sumber lain (tab Donghua → HiAnime/AnimeXin/…), jadi tautan memakai
