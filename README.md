@@ -1933,6 +1933,25 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
+### Peta putaran 32–41 (poster donghua & keselarasan angka, Des 2026)
+
+Bagian-bagian di bawah ditulis berurutan saat tiap perbaikan dikerjakan, jadi nomornya tidak selalu
+berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
+
+| Putaran | Inti | Hasil terukur |
+| --- | --- | --- |
+| 32 | TVmaze sebagai sumber poster pengganti; kartu tanpa poster dihapus | poster 7/12 → 12/16 |
+| 33 | Poster terisi lewat cache & anggaran yang cukup | 4/5 pada 5 judul yang sebelumnya kosong (WDQK baru tertutup di putaran 36) |
+| 36 | Kueri TVmaze tanpa penanda season | WDQK ketemu (`488/1222032.jpg`) |
+| 37 | Respons "tipis" tidak dibekukan CDN 10 menit | dingin 7–8/16 → hangat 14/16 cepat |
+| 38 | Panel yang seluruhnya tanpa poster disebut, bukan hilang diam-diam | 0 panel hilang tanpa keterangan |
+| 40 | Placeholder tema (`kosong.png`) bukan poster | `Dbs` → `image: null` |
+| 41 | Angka tab = kartu yang tampil | tab "AnimeKu (3)" → (2) |
+
+Yang **tidak** berubah sepanjang putaran ini: kebijakan `imagePolicy: 'blocked'` untuk AnimeXin,
+tanpa proxy gambar dan tanpa spoof Referer. Poster TVmaze (CC BY-SA) tetap dikreditkan di footer
+lewat `js/ui/footer.js`, yang dirender `initLayout()` di **semua** halaman.
+
 ### Perubahan perilaku (9 Des 2026 — putaran ketiga puluh delapan: panel tanpa poster tidak hilang diam-diam)
 
 Aturan *"jika tidak bisa diperbaiki maka remove saja"* diterapkan di dua tempat dengan **ukuran
@@ -1964,7 +1983,7 @@ supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di 
 aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
 gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
 
-### Perubahan perilaku (10 Des 2026 — putaran ketiga puluh sembilan: angka tab = kartu yang tampil)
+### Perubahan perilaku (10 Des 2026 — putaran keempat puluh satu: angka tab = kartu yang tampil)
 
 Halaman pencarian menampilkan jumlah judul di tiap tab, tetapi angkanya dihitung dari daftar
 **mentah**:
@@ -1996,7 +2015,7 @@ Angka dan isi grid kini berasal dari fungsi yang sama, jadi tidak bisa berbeda l
 (3 judul, 1 dengan `image: null`): tab harus menulis **2**, bukan 3. Mutasi mengembalikan panjang
 mentah → gagal: *"panjang mentah untuk tab situs sudah tidak boleh dipakai"*.
 
-### Perubahan perilaku (10 Des 2026 — putaran ketiga puluh delapan: placeholder tema bukan poster)
+### Perubahan perilaku (10 Des 2026 — putaran keempat puluh: placeholder tema bukan poster)
 
 Sumber situs tidak selalu punya poster. AnimeKu lalu mengirim URL gambar "kosong" milik temanya
 sendiri — terlihat langsung di produksi (`/api/anime/search?q=swallowed&sources=animeku`):
@@ -2062,7 +2081,7 @@ membuang cache untuk judul yang memang tidak punya padanan di katalog mana pun.
 | 1/3 (tipis) | ≤ 60 |
 | 2/3, 3/3 | 600 (normal) |
 
-**Verifikasi.** `npm test` **681 tes lulus**. `setCacheHeaders` kini diekspor sebagai
+**Verifikasi.** `npm test` **681 tes lulus** pada saat putaran 37 (jalankan `npm test` untuk angka terkini). `setCacheHeaders` kini diekspor sebagai
 `cacheHeadersFor` supaya perilakunya diuji dengan ANGKA (bukan pola regex), untuk empat keadaan
 0/1/2/3 gambar. Mutasi kembali ke syarat lama → tes gagal dengan pesan
 *"1/3 gambar (tipis) harus CDN pendek (dapat s-maxage=600)"*.
@@ -2100,7 +2119,7 @@ ikut terpakai (ada tes khusus untuk itu).
 poster `488/1222032.jpg`; `Wu Dong Qian Kun Season 7` → idem. Mutasi (kembali ke kueri panjang,
 batas 2) → **2/4 kosong**, persis gejala produksi.
 
-**Verifikasi.** `npm test` **681 tes lulus** (2 tes baru: kueri tanpa-season terkirim, dan judul
+**Verifikasi.** `npm test` **687 tes lulus** saat putaran itu (jalankan `npm test` untuk angka terkini; 2 tes baru: kueri tanpa-season terkirim, dan judul
 mirip tidak memakai poster judul lain). Mutasi perilaku lama → 1 tes gagal.
 
 ### Perubahan perilaku (9 Des 2026 — putaran ketiga puluh tiga & empat: poster akhirnya benar-benar terisi)
@@ -2165,7 +2184,7 @@ ada di TVmaze (show 48793) dan berhasil ditemukan setelah perbaikan putaran 36.
 **Kebijakan tidak berubah:** `imagePolicy: 'blocked'` untuk AnimeXin tetap utuh, tanpa proxy gambar
 dan tanpa spoof Referer. Kegagalan sumber cadangan tetap tidak membatalkan hasil.
 
-**Verifikasi.** `npm test` **679 tes lulus** (681 setelah putaran 36). Mutasi yang diuji: mengembalikan URL relatif →
+**Verifikasi.** `npm test` **679 tes lulus** pada saat putaran 33 (jalankan `npm test` untuk angka terkini). Mutasi yang diuji: mengembalikan URL relatif →
 **4 tes gagal** (persis seperti putaran 32); membuat tahap 2 berurutan → **1 tes gagal**
 (`round35`, lihat bagian cakupan tes di bawah). Bukti DOM: 16 item → **12 kartu dirender,
 0 tanpa poster**.
