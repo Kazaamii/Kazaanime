@@ -1933,7 +1933,7 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
-### Peta putaran 32–45 (poster donghua & keselarasan angka, Des 2026)
+### Peta putaran 32–46 (poster donghua & keselarasan angka, Des 2026)
 
 Bagian-bagian di bawah ditulis berurutan saat tiap perbaikan dikerjakan, jadi nomornya tidak selalu
 berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
@@ -1950,6 +1950,7 @@ berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
 | 43 | Tab "Semua" = isi grid tab itu (regresi dari 41) | "Semua (5)" → (3) |
 | 44 | Grid kosong selalu punya penjelasan (pencarian & katalog) | pesan muncul, angka = kartu tampil |
 | 45 | Panel Sub Indo = kartu tampil + diagnosis dibedakan | "3 judul" → (2); "situs kosong" → "tanpa poster" |
+| 46 | Flag `partial` tidak menyala palsu | cache CDN tidak dipersingkat tanpa sebab |
 
 Yang **tidak** berubah sepanjang putaran ini: kebijakan `imagePolicy: 'blocked'` untuk AnimeXin,
 tanpa proxy gambar dan tanpa spoof Referer. Poster TVmaze (CC BY-SA) tetap dikreditkan di footer
@@ -1985,6 +1986,37 @@ gagal dimuat tetap sama.
 supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di Node, yang membuat
 aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
 gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
+
+### Perubahan perilaku (10 Des 2026 — putaran keempat puluh enam: flag `partial` tidak lagi menyala palsu)
+
+`withSafeImages()` menandai hasilnya `partial` bila poster belum lengkap. Tanda itu dipakai route
+untuk mempersingkat cache CDN menjadi **60 detik** — jadi kalau salah, CDN tidak pernah "tenang".
+
+Pembandingnya salah:
+
+```js
+if (results.size < pending.length) partial = true;
+```
+
+- `pending` = **semua** judul yang belum ada di cache (bisa 16),
+- `results` = hanya judul yang **dijadwalkan** di tahap terakhir (`stillMissing`, sisa setelah
+  tahap 1 & 2 — biasanya 2–5).
+
+Fungsi ini sudah `return` lebih awal bila `stillMissing` kosong, jadi baris itu hanya dieksekusi
+saat **masih ada sisa**. Artinya `results.size < pending.length` hampir **selalu** benar: `partial`
+menyala bahkan ketika semua sisa berhasil dicarikan poster.
+
+**Perbaikan.** Dibandingkan dengan pekerjaan yang benar-benar dijadwalkan:
+`results.size < stillMissing.length`.
+
+| Keadaan | Lama | Sekarang |
+| --- | --- | --- |
+| Semua judul sudah berposter di cache | `partial` (palsu) | — (return lebih awal) |
+| 5 sisa, kelimanya berhasil | `partial` **palsu** | tidak `partial` |
+| 5 sisa, 2 tertinggal karena anggaran | `partial` | `partial` |
+
+**Verifikasi.** `npm test` **697 tes lulus** (1 tes baru, 5 keadaan angka). Mutasi mengembalikan
+`pending.length` → gagal: *"partial harus dibandingkan dengan pekerjaan yang dijadwalkan"*.
 
 ### Perubahan perilaku (10 Des 2026 — putaran keempat puluh lima: panel Sub Indo = kartu tampil)
 

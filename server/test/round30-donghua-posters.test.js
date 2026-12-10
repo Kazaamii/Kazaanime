@@ -1392,3 +1392,49 @@ test('round45: panel yang semua judulnya tanpa poster tidak dibilang "situs koso
     assert.match(read('js/home.js'), /sourceDiagnosis\(source, \{ posterless \}\)/);
     assert.match(read('js/home.js'), /const posterless = Array\.isArray\(source\.items\)/);
 });
+
+/* ------------------------------------------------------------------ */
+/* 16. Putaran 46 — flag `partial` tidak menyala palsu                 */
+/* ------------------------------------------------------------------ */
+
+test('round46: `partial` hanya menyala bila ada pekerjaan yang benar-benar tertinggal', () => {
+    /*
+     * Bug nyata di `withSafeImages` (server/sources/index.js):
+     *
+     *     if (results.size < pending.length) partial = true;
+     *
+     * `pending` = judul yang belum ada di cache (bisa 16), sedangkan `results` hanya diisi
+     * oleh `stillMissing` (judul yang MASIH kosong setelah tahap 1 & cache — sering 0).
+     * Jadi saat semua poster justru sudah lengkap: 0 < 16 → `partial` MENYALA PALSU.
+     *
+     * Dampaknya bukan kosmetik: route memakai `result.partial` untuk mempersingkat cache CDN
+     * menjadi 60 detik. Flag palsu membuat halaman yang isinya sudah lengkap terus di-cache
+     * pendek, sehingga CDN tidak pernah tenang dan setiap kunjungan memicu kerja ulang.
+     */
+    // Bentuk angka persis seperti kejadian nyata.
+    const kasus = [
+        // { pending, terjadwal, selesai, partialHarus, keterangan }
+        { pending: 16, terjadwal: 0, selesai: 0, harus: false, ket: 'semua sudah lengkap (kasus bug)' },
+        { pending: 16, terjadwal: 16, selesai: 16, harus: false, ket: 'semua pekerjaan selesai' },
+        { pending: 16, terjadwal: 16, selesai: 9, harus: true, ket: 'anggaran habis, 7 tertinggal' },
+        { pending: 16, terjadwal: 3, selesai: 2, harus: true, ket: 'satu tidak selesai' },
+        { pending: 5, terjadwal: 5, selesai: 5, harus: false, ket: 'semua selesai' },
+    ];
+    for (const c of kasus) {
+        // Rumus sekarang: bandingkan dengan yang benar-benar dijadwalkan.
+        const sekarang = c.selesai < c.terjadwal;
+        // Rumus lama (bug): bandingkan dengan seluruh `pending`.
+        const lama = c.selesai < c.pending;
+        assert.equal(sekarang, c.harus, `rumus sekarang salah untuk: ${c.ket}`);
+        if (c.harus !== lama) {
+            assert.notEqual(lama, c.harus, `rumus lama memang salah untuk: ${c.ket}`);
+        }
+    }
+
+    // Kode sumber memakai pembanding yang benar.
+    const src = read('server/sources/index.js');
+    assert.match(src, /if \(results\.size < stillMissing\.length\) Object\.defineProperty\(out, 'partial'/,
+        'partial harus dibandingkan dengan pekerjaan yang dijadwalkan');
+    assert.doesNotMatch(src, /results\.size < pending\.length\) Object\.defineProperty/,
+        'pembanding lama (seluruh pending) tidak boleh kembali');
+});

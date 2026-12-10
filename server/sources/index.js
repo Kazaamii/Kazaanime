@@ -370,7 +370,25 @@ export function createRegistry({
             if (hit?.image) it.image = hit.image;
             if (hit?.banner && !it.banner) it.banner = hit.banner;
         }
-        if (results.size < pending.length) Object.defineProperty(out, 'partial', { value: true });
+        /*
+         * Putaran 46 — `partial` hanya bila ADA pekerjaan yang benar-benar tidak selesai.
+         *
+         * Dulu syaratnya `results.size < pending.length`, padahal `pending` = SEMUA judul yang
+         * belum ada di cache (bisa 16) sedangkan `results` hanya berisi judul yang DIJADWALKAN
+         * di tahap ini (`stillMissing`, sisa setelah tahap 1 & 2 — biasanya 2–5).
+         *
+         * Fungsi ini sudah `return` lebih awal bila `stillMissing` kosong, jadi baris ini hanya
+         * dieksekusi saat masih ada sisa. Artinya `results.size < pending.length` hampir SELALU
+         * benar — `partial` menyala bahkan ketika semua sisa berhasil dicarikan poster.
+         *
+         * Efeknya nyata: route memakai `result.partial` untuk mempersingkat cache CDN menjadi
+         * 60 detik. Dengan flag palsu, halaman yang isinya sudah lengkap terus-menerus
+         * di-cache pendek — CDN tidak pernah "tenang" dan setiap pengunjung memicu kerja ulang.
+         *
+         * Pembanding yang benar: `results` melawan `pending`, tetapi hanya menghitung pekerjaan
+         * yang memang dijadwalkan (`stillMissing`).
+         */
+        if (results.size < stillMissing.length) Object.defineProperty(out, 'partial', { value: true });
         return out;
     }
 
