@@ -1111,3 +1111,50 @@ test('round39: halaman pencarian tidak lagi memakai panjang mentah untuk angka',
     assert.doesNotMatch(src, /state\.siteItems\.filter\(\(anime\) => siteOfSuggestion\(anime\) === siteOfTab\(key\)\)\.length/,
         'panjang mentah untuk tab situs sudah tidak boleh dipakai');
 });
+
+/* ------------------------------------------------------------------ */
+/* 12. Putaran 42 — README tidak boleh memuat angka tes yang usang     */
+/* ------------------------------------------------------------------ */
+
+test('round42: README tidak mengklaim angka tes "terkini" yang pasti basi', () => {
+    /*
+     * README sempat menyebut "681 tes lulus" seolah keadaan terkini padahal suite sudah 687.
+     * Dokumen yang salah lebih berbahaya daripada tidak ada dokumen: pembaca mengira sudah
+     * diverifikasi.
+     *
+     * Percobaan pertama saya membandingkan angka README dengan jumlah `test(` di suite. Itu
+     * gagal karena tes itu SENDIRI menambah jumlahnya — angka berubah setiap kali tes ditambah,
+     * jadi klaim "terkini" memang tidak bisa dipertahankan di dokumen statis.
+     *
+     * Aturannya sekarang: setiap angka tes harus terikat ke putarannya ("saat putaran N") atau
+     * menyuruh pembaca menjalankan `npm test`. Tidak boleh ada klaim "pada main saat ini".
+     */
+    const readme = read('README.md');
+    const stale = [...readme.matchAll(/\*\*(\d+) tes lulus\*\* pada `main` saat ini/g)];
+    assert.deepEqual(stale.map((m) => m[1]), [],
+        'angka tes tidak boleh diklaim sebagai keadaan terkini — ikat ke putaran atau suruh jalankan npm test');
+
+    // Angka yang sah: terikat putaran, atau eksplisit menyuruh pembaca mengukur sendiri.
+    const figures = [...readme.matchAll(/\*\*(\d+) tes (?:baru )?lulus\*\*/g)].map((m) => Number(m[1]));
+    assert.ok(figures.length > 5, 'README masih mencatat angka tes per putaran');
+    for (const n of figures) {
+        assert.ok(Number.isInteger(n) && n > 100 && n < 5000, `angka tes masuk akal: ${n}`);
+    }
+    assert.match(readme, /jalankan `npm test` untuk angka terkini/,
+        'pembaca harus diarahkan mengukur sendiri, bukan menebak dari dokumen');
+});
+
+test('round42: nomor putaran di README tidak bertabrakan & peta putaran ada', () => {
+    const readme = read('README.md');
+    // Judul bagian saja (bukan tautan): "### Perubahan perilaku (… putaran keempat puluh satu: …)"
+    const titles = [...readme.matchAll(/^### Perubahan perilaku \([^)]*?putaran ([a-z ]+?):/gm)]
+        .map((m) => m[1].trim());
+    assert.ok(titles.length > 10, 'judul putaran terbaca');
+    const dupes = titles.filter((t, i) => titles.indexOf(t) !== i);
+    assert.deepEqual(dupes, [], `nomor putaran bertabrakan: ${[...new Set(dupes)].join(', ')}`);
+
+    // Peta putaran membantu pembaca melihat urutan sebenarnya.
+    assert.match(readme, /### Peta putaran 32[–-]41/);
+    // Kebijakan AnimeXin tidak boleh dilonggarkan tanpa jejak.
+    assert.match(readme, /imagePolicy: 'blocked'/);
+});
