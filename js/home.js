@@ -675,7 +675,13 @@ function readDonghuaCache() {
             .map((panel) => ({
                 id: panel.id,
                 name: panel.name || DONGHUA_SITE_LABELS[panel.id] || panel.id,
-                items: panel.items.slice(0, DONGHUA_SITE_LIMIT),
+                /*
+                 * Putaran 49 — simpan hingga 12 KARTU yang tampil, bukan 12 item mentah.
+                 * Dulu cache menyimpan 12 judul pertama apa adanya; bila separuhnya tanpa
+                 * poster, setelah reload panel hanya menampilkan sisa yang berposter, padahal
+                 * sebelum reload jumlahnya lebih banyak. Kartu seolah hilang sendiri.
+                 */
+                items: visibleCards(panel.items, 'source').slice(0, DONGHUA_SITE_LIMIT),
                 error: null,
             }));
         return panels.length ? { savedAt: Number(parsed.savedAt) || 0, panels } : null;
@@ -688,7 +694,12 @@ function writeDonghuaCache(panels) {
     try {
         const slim = (Array.isArray(panels) ? panels : [])
             .filter((panel) => panel && Array.isArray(panel.items) && panel.items.length)
-            .map((panel) => ({ id: panel.id, name: panel.name, items: panel.items.slice(0, DONGHUA_SITE_LIMIT) }));
+            .map((panel) => ({
+                id: panel.id,
+                name: panel.name,
+                // Putaran 49 — konsisten dengan readDonghuaCache: simpan kartu yang tampil.
+                items: visibleCards(panel.items, 'source').slice(0, DONGHUA_SITE_LIMIT),
+            }));
         if (!slim.length) return;
         window.localStorage.setItem(DONGHUA_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), panels: slim }));
     } catch {
@@ -771,7 +782,12 @@ async function fetchDonghuaPanel(id, { refresh = false, retry = true } = {}) {
         return {
             id,
             name,
-            items: (Array.isArray(res.items) ? res.items : []).slice(0, DONGHUA_SITE_LIMIT),
+            /*
+             * Putaran 49 — potong dari kartu yang TAMPIL, bukan daftar mentah.
+             * `renderCards(..., 'source')` membuang kartu tanpa poster; kalau `slice()` jalan
+             * lebih dulu, judul tanpa poster memakan jatah 12 slot panel (lihat renderDonghuaPanels).
+             */
+            items: visibleCards(res.items, 'source').slice(0, DONGHUA_SITE_LIMIT),
             // Kegagalan sebagian dari backend (mis. feed metadata mati) tetap dianggap gagal:
             // panel menawarkan "Coba lagi", bukan pura-pura "situs kosong".
             error: res.error || null,
