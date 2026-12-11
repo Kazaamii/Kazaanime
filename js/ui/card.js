@@ -61,7 +61,18 @@ export function cardHTML(anime, { variant = 'default', bookmarked = false, episo
 
     let badge = statusBadge(anime);
     let badgeClass = '';
-    let quality = anime.quality || '1080p';
+    /*
+     * Putaran 52 — jangan mengarang kualitas.
+     *
+     * Dulu `anime.quality || '1080p'`, sehingga SETIAP kartu menulis "1080p" walau tidak ada
+     * data kualitas untuk judul itu. `quality` hanya diisi oleh data contoh (js/data/fallback.js);
+     * AniList & Kitsu tidak pernah mengirimnya (`normalize.js` → `p.quality || null`), jadi
+     * badge itu klaim yang tidak pernah diverifikasi — di beranda, pencarian, dan bookmark.
+     *
+     * Sekarang badge hanya dirender bila ada datanya, atau bila variannya memang punya label
+     * sendiri (`source` → "Sub Indo", `catalog` → "Ep N", `search` → format).
+     */
+    let quality = anime.quality || '';
     let metaLeft = episodeText || episodeLabel(anime);
     let metaRight = ratingHtml(anime);
 
@@ -95,7 +106,7 @@ export function cardHTML(anime, { variant = 'default', bookmarked = false, episo
             <img src="${img}" alt="${anime.title}" loading="lazy" decoding="async" data-fallback data-color="${anime.color || ''}">
             <div class="anime-card-overlay"><div class="play-btn-overlay">${ICON_PLAY}</div></div>
             <span class="anime-card-badge ${badgeClass}">${badge}</span>
-            <span class="anime-card-quality">${quality}</span>
+            ${quality ? html`<span class="anime-card-quality">${quality}</span>` : ''}
             <button type="button" class="card-bookmark-btn ${bookmarked ? 'is-bookmarked' : ''}" data-action="bookmark" data-key="${anime.id}" aria-pressed="${pressed}" aria-label="${label}" title="${label}">${ICON_BOOKMARK}</button>
         </div>
         <div class="anime-card-info">
