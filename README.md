@@ -1933,7 +1933,7 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
-### Peta putaran 32–50 (poster donghua & keselarasan angka, Des 2026)
+### Peta putaran 32–51 (poster donghua & keselarasan angka, Des 2026)
 
 Bagian-bagian di bawah ditulis berurutan saat tiap perbaikan dikerjakan, jadi nomornya tidak selalu
 berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
@@ -1955,6 +1955,7 @@ berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
 | 48 | Panel Sub Indo memotong dari kartu yang tampil | panel kosong tanpa pesan → 6 kartu |
 | 49 | Cache Donghua menyimpan kartu, bukan slot kosong | setelah reload 2 → 10 kartu |
 | 50 | `partial` sampai ke route lewat jalur browse | cache 600 → 60 detik saat poster menyusul |
+| 51 | Dua angka mentah terakhir di catatan UI | "5 hasil" → 1; "4 judul" → 2 |
 
 Yang **tidak** berubah sepanjang putaran ini: kebijakan `imagePolicy: 'blocked'` untuk AnimeXin,
 tanpa proxy gambar dan tanpa spoof Referer. Poster TVmaze (CC BY-SA) tetap dikreditkan di footer
@@ -1990,6 +1991,32 @@ gagal dimuat tetap sama.
 supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di Node, yang membuat
 aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
 gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
+
+### Perubahan perilaku (10 Des 2026 — putaran kelima puluh satu: dua angka mentah terakhir di catatan UI)
+
+Dua catatan teks masih menjumlah daftar mentah, padahal gridnya menyaring kartu tanpa poster.
+Keduanya **celah dari perbaikan sebelumnya** — bukan bug baru.
+
+**1. Catatan katalog mode cari** (`js/katalog.js`). Putaran 47 memperbaiki cabang browse
+(`total`), tetapi cabang `state.query` terlewat:
+
+```
+catatan : "5 hasil untuk “swallowed” di AnimeKu"
+grid    : 1 kartu
+```
+
+Sekarang memakai `visibleCount(runtime.items, 'catalog')` — varian yang sama dengan render.
+
+**2. Catatan panel "Langsung dari AnimeKu & Oploverz"** (`js/search.js`). Hitungan tab
+(putaran 39/41/43) dan ringkasan tab situs (putaran 45) sudah benar; hanya panel ini terlewat:
+
+| | Catatan | Kartu |
+| --- | --- | --- |
+| Sebelum | `AnimeKu (3) + Oploverz (1)` = 4 | 2 |
+| Sesudah | `AnimeKu (1) + Oploverz (1)` = 2 | 2 |
+
+**Verifikasi.** `npm test` **706 tes lulus** (2 tes baru). Mutasi mengembalikan kedua pola lama →
+kedua tes gagal.
 
 ### Perubahan perilaku (10 Des 2026 — putaran kelima puluh: flag `partial` sampai ke route lewat jalur browse)
 

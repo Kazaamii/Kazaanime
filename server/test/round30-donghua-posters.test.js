@@ -1680,3 +1680,75 @@ test('round50: `partial` dari withSafeImages tidak hilang saat array disalin', a
     const pola = src.match(/partial: Boolean\((?:safe|safeItems)\.partial\)/g) || [];
     assert.equal(pola.length, 3, 'tiga jalur browse harus meneruskan partial dari array asli');
 });
+
+/* ------------------------------------------------------------------ */
+/* 21. Putaran 51 — sisa angka mentah di catatan katalog & panel situs */
+/* ------------------------------------------------------------------ */
+
+test('round51: catatan katalog mode cari memakai kartu yang tampil (celah putaran 47)', async () => {
+    /*
+     * Bug nyata di `js/katalog.js` `updateNote()`, cabang `state.query`:
+     *
+     *     setNote(`${runtime.items.length} hasil untuk "..."`)
+     *
+     * Grid mode cari dirender dengan `variant: 'catalog'` yang membuang kartu tanpa poster.
+     * Putaran 47 memperbaiki cabang browse (`total`), tetapi cabang pencarian terlewat.
+     * 5 hasil dengan 1 berposter → catatan menulis "5 hasil", grid menampilkan 1 kartu.
+     */
+    const { visibleCount } = await import('../../js/ui/card.js');
+    const items = [
+        { title: 'a', image: 'p.jpg' },
+        { title: 'b', image: null }, { title: 'c', image: null },
+        { title: 'd', image: null }, { title: 'e', image: null },
+    ];
+    assert.equal(items.length, 5, 'prasyarat: 5 hasil mentah');
+    assert.equal(visibleCount(items, 'catalog'), 1, 'hanya 1 kartu dirender');
+    assert.notEqual(items.length, visibleCount(items, 'catalog'), 'angka mentah memang berbeda — inilah bugnya');
+
+    const src = read('js/katalog.js');
+    assert.match(src, /setNote\(`\$\{visibleCount\(runtime\.items, 'catalog'\)\} hasil untuk/,
+        'catatan mode cari harus memakai visibleCount');
+    assert.doesNotMatch(src, /setNote\(`\$\{runtime\.items\.length\} hasil untuk/,
+        'panjang mentah di catatan mode cari = bug lama');
+});
+
+test('round51: catatan panel "Langsung dari situs" memakai kartu yang tampil', async () => {
+    /*
+     * Bug nyata di `js/search.js` `renderSiteResults()`:
+     *
+     *     `${SITE_LABELS[site]} (${items.filter(...).length})`
+     *
+     * Grid panel itu dirender `variant: 'source'` (membuang kartu tanpa poster), sedangkan
+     * hitungannya memakai `.length` mentah. Hitungan tab (putaran 39/41/43) dan ringkasan tab
+     * situs (putaran 45) sudah benar; hanya panel "Langsung dari AnimeKu & Oploverz" terlewat.
+     *
+     * 4 hasil: AnimeKu 3 judul (1 berposter), Oploverz 1 (berposter)
+     *   catatan lama  : "AnimeKu (3) + Oploverz (1)"  → total 4
+     *   kartu dirender: 2
+     *   catatan benar : "AnimeKu (1) + Oploverz (1)"  → total 2
+     */
+    const { visibleCount } = await import('../../js/ui/card.js');
+    const siteOf = (anime) => String(anime.source).split('~')[0];
+    const items = [
+        { source: 'animeku~a', image: 'p1' },
+        { source: 'animeku~b', image: null },
+        { source: 'animeku~c', image: null },
+        { source: 'oploverz~d', image: 'p2' },
+    ];
+    const SITES = ['animeku', 'oploverz'];
+
+    const mentah = SITES.reduce((n, s) => n + items.filter((a) => siteOf(a) === s).length, 0);
+    const tampil = SITES.reduce((n, s) => n + visibleCount(items.filter((a) => siteOf(a) === s), 'source'), 0);
+    const dirender = visibleCount(items, 'source');
+
+    assert.equal(mentah, 4, 'prasyarat: catatan lama menjumlah 4 judul');
+    assert.equal(dirender, 2, 'grid hanya menampilkan 2 kartu');
+    assert.equal(tampil, dirender, 'jumlah catatan harus sama dengan kartu yang dirender');
+    assert.ok(tampil < mentah, 'perbaikan harus menurunkan angka catatan');
+
+    const src = read('js/search.js');
+    assert.match(src, /`\$\{SITE_LABELS\[site\]\} \(\$\{visibleCount\(items\.filter\(\(anime\) => siteOfSuggestion\(anime\) === site\), 'source'\)\}\)`/,
+        'angka per situs di panel harus memakai visibleCount(varian source)');
+    assert.doesNotMatch(src, /SITE_LABELS\[site\]\} \(\$\{items\.filter\(\(anime\) => siteOfSuggestion\(anime\) === site\)\.length\}\)/,
+        'panjang mentah di panel situs = bug lama');
+});
