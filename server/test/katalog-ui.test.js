@@ -191,8 +191,14 @@ test('kartu katalog memakai varian "catalog": nomor episode, bukan klaim "Sub In
     assert.match(cardJs, /variant === 'catalog'/);
     assert.match(cardJs, /anime\.status === 'UPCOMING' \? 'Segera'/);
     assert.match(cardJs, /anime\.latestEpisode != null \? `Ep \$\{anime\.latestEpisode\}` : 'Katalog'/);
-    // Klaim Sub Indo tetap eksklusif untuk panel beranda yang sudah memverifikasi episode.
-    assert.match(cardJs, /if \(variant === 'source'\) quality = 'Sub Indo';/);
+    /*
+     * Klaim Sub Indo tetap eksklusif: hanya untuk SUMBER berbahasa Indonesia.
+     * Putaran 53 — dulu aturan ini berbunyi `quality = 'Sub Indo'` untuk SEMUA kartu
+     * `variant: 'source'`, termasuk HiAnime yang subtitle-nya berbahasa Inggris.
+     */
+    assert.match(cardJs, /if \(variant === 'source'\) quality = sourceQualityLabel\(anime\.source\);/);
+    assert.match(cardJs, /'backend:animeku': 'Sub Indo'/);
+    assert.doesNotMatch(cardJs, /'backend:hianime': 'Sub Indo'/, 'HiAnime berbahasa Inggris');
 });
 
 test('katalog.js: bagian dimuat saat mendekati layar (bukan enam request sekaligus)', () => {

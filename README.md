@@ -1933,7 +1933,7 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
-### Peta putaran 32–52 (poster donghua & keselarasan angka, Des 2026)
+### Peta putaran 32–53 (poster donghua & keselarasan angka, Des 2026)
 
 Bagian-bagian di bawah ditulis berurutan saat tiap perbaikan dikerjakan, jadi nomornya tidak selalu
 berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
@@ -1957,6 +1957,7 @@ berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
 | 50 | `partial` sampai ke route lewat jalur browse | cache 600 → 60 detik saat poster menyusul |
 | 51 | Dua angka mentah terakhir di catatan UI | "5 hasil" → 1; "4 judul" → 2 |
 | 52 | Kartu tidak mengarang kualitas | badge "1080p" palsu → tanpa badge |
+| 53 | Badge "Sub Indo" hanya untuk sumber berbahasa ID | HiAnime tak lagi diklaim Sub Indo |
 
 Yang **tidak** berubah sepanjang putaran ini: kebijakan `imagePolicy: 'blocked'` untuk AnimeXin,
 tanpa proxy gambar dan tanpa spoof Referer. Poster TVmaze (CC BY-SA) tetap dikreditkan di footer
@@ -1992,6 +1993,33 @@ gagal dimuat tetap sama.
 supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di Node, yang membuat
 aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
 gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
+
+### Perubahan perilaku (10 Des 2026 — putaran kelima puluh tiga: badge "Sub Indo" hanya untuk sumber berbahasa Indonesia)
+
+Badge bahasa di kartu data situs diberikan seragam:
+
+```js
+if (variant === 'source') quality = 'Sub Indo';
+```
+
+Panel **"Donghua di HiAnime"** juga memakai varian itu, padahal hint bagian tersebut sendiri
+menyatakan *"Subtitle HiAnime berbahasa Inggris"*. Jadi satu layar memuat dua klaim yang
+bertentangan, dan kartunya yang menang — karena badge itulah yang dibaca pengguna saat memilih.
+
+**Perbaikan.** Label ditentukan per sumber (`sourceQualityLabel`):
+
+| Sumber | Badge |
+| --- | --- |
+| AnimeKu, Oploverz, AnimeXin, Otakudesu, Samehadaku, AnimeIndo, Sakunime | "Sub Indo" |
+| **HiAnime** | **tanpa badge** (subtitlenya bahasa Inggris) |
+| AnimeOnsen, Anime X Nonton, sumber tak dikenal | tanpa badge (tidak diklaim) |
+
+Sumber yang tidak punya bukti bahasa tidak lagi mendapat label. Ini sejalan dengan aturan bukti
+per episode di `server/lib/subtitle-evidence.js`, yang sejak awal melarang menyimpulkan bahasa
+dari nama situs.
+
+**Verifikasi.** `npm test` **710 tes lulus** (2 tes baru). Mutasi mengembalikan label seragam →
+**3 tes gagal** (termasuk tes katalog lama yang menjaga aturan "Sub Indo eksklusif").
 
 ### Perubahan perilaku (10 Des 2026 — putaran kelima puluh dua: kartu tidak lagi mengarang kualitas)
 
