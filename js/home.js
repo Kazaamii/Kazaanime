@@ -272,12 +272,28 @@ async function loadSubIndoSection({ refresh = false, retry = true, quiet = false
         if (!sections.length) throw new Error('Backend tidak mengirim panel Sub Indo.');
         subIndoState = { sections };
         subIndoLastOkAt = Date.now();
-        autoRetryStreak = 0;
         writeSubIndoCache(sections);
         renderSubIndoSources(sections);
         updateSubIndoNote(sections);
-        // Sebagian situs gagal (bukan gagal total): beri kesempatan muat ulang otomatis.
-        if (sections.every((source) => source.error || source.stale)) scheduleAutoRefresh();
+        /*
+         * Putaran 54 — "sebagian situs gagal" berarti `some`, bukan `every`.
+         *
+         * Komentar ini sejak awal menyatakan maksudnya: bila SEBAGIAN situs gagal, beri
+         * kesempatan muat ulang otomatis. Kodenya memakai `every()` — kebalikannya — sehingga:
+         *
+         *   1. Satu panel gagal (mis. Oploverz timeout, AnimeKu sukses): TIDAK ada jawaban.
+         *      `subIndoLastOkAt` sudah diperbarui di atas, jadi `sectionNeedsRefresh()` juga
+         *      tidak memicu apa pun sampai 15 menit. Panel yang gagal tertinggal kosong.
+         *   2. Semua panel gagal: `scheduleAutoRefresh()` jalan, tetapi baris di atas sudah
+         *      mereset `autoRetryStreak = 0` — hitungan tiga percobaan tidak pernah bertambah,
+         *      dan kegagalan total justru memicu percobaan ulang paling agresif (15 dtk) terus.
+         *
+         * Sekarang: streak hanya direset bila SEMUA panel sehat, dan percobaan ulang dijadwalkan
+         * saat ADA panel yang gagal/basi.
+         */
+        const healthy = sections.every((source) => !source.error && !source.stale);
+        if (healthy) autoRetryStreak = 0;
+        else scheduleAutoRefresh();
     } catch (error) {
         if (token !== subIndoLoadToken || error?.kind === 'abort') return;
         // Jaringan ponsel sering putus sebentar: satu percobaan ulang otomatis sebelum
@@ -821,7 +837,18 @@ async function loadDonghuaSites(options = {}) {
     const filled = panels.filter((panel) => panel.items.length);
     if (filled.length) {
         donghuaLastOkAt = Date.now();
-        autoRetryStreak = 0;
+        /*
+         * Putaran 54 — streak hanya direset bila SEMUA panel sehat.
+         *
+         * Dulu `autoRetryStreak = 0` dijalankan begitu ADA satu panel terisi. Pada panel
+         * Donghua ada empat sumber (AnimeKu, Oploverz, HiAnime, AnimeXin); bila satu di antaranya
+         * gagal terus, streak-nya direset setiap kali dipanggil dan `scheduleAutoRefresh()`
+         * mengulang dari jeda terpendek (15 dtk) tanpa pernah berhenti — tanpa batas tiga kali
+         * seperti yang dinyatakan `AUTO_RETRY_PLAN_MS`.
+         */
+        const healthy = panels.every((panel) => !panel.error && !panel.stale);
+        if (healthy) autoRetryStreak = 0;
+        else scheduleAutoRefresh();
         writeDonghuaCache(panels);
         donghuaState = { panels };
         renderDonghuaPanels(panels);

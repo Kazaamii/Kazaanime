@@ -1890,3 +1890,92 @@ test('round53: hint katalog & badge kartu tidak lagi bertentangan soal bahasa Hi
     assert.doesNotMatch(card, /'backend:hianime':\s*'Sub Indo'/,
         'badge HiAnime tidak boleh "Sub Indo" selama hint menyatakan bahasa Inggris');
 });
+
+/* ------------------------------------------------------------------ */
+/* 24. Putaran 54 — retry otomatis: `every` vs `some` & batas streak    */
+/* ------------------------------------------------------------------ */
+
+test('round54: percobaan ulang otomatis dijadwalkan saat SEBAGIAN panel gagal', () => {
+    /*
+     * Bug nyata di `js/home.js` (`loadSubIndoSection`):
+     *
+     *     // Sebagian situs gagal (bukan gagal total): beri kesempatan muat ulang otomatis.
+     *     if (sections.every((source) => source.error || source.stale)) scheduleAutoRefresh();
+     *
+     * Komentarnya menyatakan "sebagian", kodenya `every()` — kebalikannya. Akibatnya satu
+     * panel yang gagal (mis. Oploverz timeout sementara AnimeKu sukses) tidak pernah dijadwalkan
+     * ulang, dan karena `subIndoLastOkAt` sudah diperbarui, `sectionNeedsRefresh()` juga diam
+     * sampai 15 menit. Panelnya tertinggal kosong.
+     *
+     * Simulasi memakai logika yang sama persis dengan kode.
+     */
+    const PLAN = [15000, 45000, 120000];
+    const buatSimulator = () => {
+        let streak = 0;
+        const scheduled = [];
+        const schedule = () => {
+            if (streak >= PLAN.length) return;
+            scheduled.push(PLAN[streak]);
+            streak += 1;
+        };
+        const selesai = (panels) => {
+            const healthy = panels.every((p) => !p.error && !p.stale);
+            if (healthy) streak = 0;
+            else schedule();
+            return { healthy, streak };
+        };
+        return { selesai, scheduled, streakOf: () => streak };
+    };
+
+    // A) Satu dari dua panel gagal → HARUS dijadwalkan ulang.
+    const a = buatSimulator();
+    const hasilA = a.selesai([{ error: null }, { error: { message: 'timeout' } }]);
+    assert.equal(hasilA.healthy, false, 'sebagian gagal bukan sehat');
+    assert.deepEqual(a.scheduled, [15000], 'percobaan ulang harus dijadwalkan 15 dtk');
+
+    // B) Semua sehat → tidak ada jadwal, streak pulih.
+    const b = buatSimulator();
+    b.selesai([{ error: { message: 'x' } }, { error: null }]);
+    b.selesai([{ error: null }, { error: null }]);
+    assert.equal(b.streakOf(), 0, 'streak direset saat semua panel sehat');
+
+    // C) Gagal terus → berhenti setelah tiga percobaan (tick 5 menit tetap jalan).
+    const c = buatSimulator();
+    for (let i = 0; i < 6; i++) c.selesai([{ error: { message: 'x' } }, { error: { message: 'y' } }]);
+    assert.deepEqual(c.scheduled, PLAN, 'hanya tiga percobaan bertahap, lalu berhenti');
+    assert.equal(c.streakOf(), 3, 'streak berhenti di batas rencana');
+
+    // Kode sumber: pakai `some`-style (healthy === every(!error)), bukan `every(error)`.
+    const home = read('js/home.js');
+    assert.doesNotMatch(home, /if \(sections\.every\(\(source\) => source\.error \|\| source\.stale\)\) scheduleAutoRefresh\(\);/,
+        'kondisi "sebagian gagal" tidak boleh memakai every(error)');
+    assert.match(home, /const healthy = sections\.every\(\(source\) => !source\.error && !source\.stale\);/,
+        'sehat = semua panel tanpa error/stale');
+    assert.match(home, /if \(healthy\) autoRetryStreak = 0;\s*\n\s*else scheduleAutoRefresh\(\);/,
+        'streak hanya direset saat sehat; selain itu dijadwalkan ulang');
+});
+
+test('round54: kegagalan total tidak lagi memicu percobaan ulang tanpa batas', () => {
+    /*
+     * Bug kedua dari akar yang sama: `autoRetryStreak = 0` dijalankan tak bersyarat tepat
+     * sebelum `scheduleAutoRefresh()`, sehingga hitungan tiga percobaan (`AUTO_RETRY_PLAN_MS`)
+     * tidak pernah bertambah. Kegagalan total (semua panel gagal) justru mengulang tiap 15 detik
+     * selamanya — beban ke situs sumber, dan bertentangan dengan komentar rencananya sendiri.
+     */
+    const home = read('js/home.js');
+    /*
+     * Pola berbahaya: reset streak tepat sebelum penjadwalan tanpa syarat sehat.
+     * Cari blok loadSubIndoSection: `autoRetryStreak = 0;` tidak boleh mendahului
+     * `scheduleAutoRefresh()` pada jalur sukses.
+     */
+    const blok = home.slice(home.indexOf('async function loadSubIndoSection'), home.indexOf('async function loadSubIndoSection') + 3000);
+    assert.doesNotMatch(blok, /subIndoLastOkAt = Date\.now\(\);\s*\n\s*autoRetryStreak = 0;/,
+        'streak tidak boleh direset tanpa memeriksa kesehatan panel');
+    assert.match(blok, /const healthy = sections\.every/, 'kesehatan panel diperiksa dulu');
+
+    // Jalur Donghua memakai aturan yang sama.
+    const donghua = home.slice(home.indexOf('async function loadDonghuaSites'), home.indexOf('async function loadDonghuaSites') + 4000);
+    assert.doesNotMatch(donghua, /donghuaLastOkAt = Date\.now\(\);\s*\n\s*autoRetryStreak = 0;/,
+        'jalur Donghua juga tidak boleh mereset streak tanpa syarat');
+    assert.match(donghua, /const healthy = panels\.every/, 'jalur Donghua memakai syarat yang sama');
+});
