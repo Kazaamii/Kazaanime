@@ -86,6 +86,7 @@ import { attachLocalSubtitleTrack, readLocalSubtitleFile } from './local-subtitl
 import { createPlaybackWatch, playbackProblemText } from './playback-watch.js';
 import { storage } from '../services/storage.js';
 import { filterAdServers } from '../services/adblock.js';
+import { adBlockKeyOf, isAdBlockEnabled, withAdBlockChoice } from './adblock-key.js';
 
 /** @typedef {import('../api/streams.js').StreamServer} StreamServer */
 
@@ -307,13 +308,9 @@ function isAdBlockOff(serverId) {
 
 /** @param {string} serverId @param {boolean} off */
 function writeAdBlockOff(serverId, off) {
-    const all = readAdBlockOff();
-    if (off) all[serverId] = true;
-    else delete all[serverId];
-    const keys = Object.keys(all);
-    if (keys.length > AD_BLOCK_OFF_LIMIT) {
-        for (const stale of keys.slice(0, keys.length - AD_BLOCK_OFF_LIMIT)) delete all[stale];
-    }
+    if (!serverId) return; // putaran 55: tanpa kunci jangan menulis apa pun
+    // Putaran 55: buang kunci warisan (`undefined`) dari versi lama, lalu simpan per server.
+    const all = withAdBlockChoice(readAdBlockOff(), serverId, off, AD_BLOCK_OFF_LIMIT);
     storage.set(STORAGE_KEYS.adBlockOff, all);
 }
 
@@ -330,10 +327,16 @@ function writeAdBlockOff(serverId, off) {
 function adBlockEnabled(server) {
     if (!server) return false;
     if (!isFrameServer(server)) return true;
-    const saved = readAdBlockOff();
-    if (Object.prototype.hasOwnProperty.call(saved, server.id)) return saved[server.id] !== true;
-    if (isSubIndoServer(server)) return PLAYER.subIndoGuard?.shieldDefault !== false;
-    return PLAYER.externalGuard?.shieldDefault !== false;
+    const defaultOn = isSubIndoServer(server)
+        ? PLAYER.subIndoGuard?.shieldDefault !== false
+        : PLAYER.externalGuard?.shieldDefault !== false;
+    /*
+     * Putaran 55: kunci per server dihitung di `adblock-key.js`. Dulu dipakai `server.id`
+     * langsung, padahal server backend hasil scraping tidak punya `id` — semua server itu
+     * berbagi satu kunci sehingga "Matikan blokir" di satu server mematikan lapisan yang
+     * sama untuk setiap situs lain.
+     */
+    return isAdBlockEnabled(server, readAdBlockOff(), defaultOn);
 }
 
 /* ------------------------------- layar penuh ------------------------------ */
@@ -1305,7 +1308,7 @@ export function createPlayer({
         const server = current();
         if (!isFrameServer(server)) return;
         const off = adBlockEnabled(server); // sedang aktif → klik ini mematikannya
-        writeAdBlockOff(server.id, off);
+        writeAdBlockOff(adBlockKeyOf(server), off);
         if (off) removeAdShield();
         else if (state === 'playing') mountAdShield(token);
         syncAdBlockToggle();
