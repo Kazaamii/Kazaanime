@@ -247,7 +247,14 @@ function updateNote() {
             setNote(`Pencarian di ${sourceLabel(state.source)} belum bisa dimuat.`, true);
             return;
         }
-        setNote(`${runtime.items.length} hasil untuk “${state.query}” di ${sourceLabel(state.source)}`);
+        /*
+         * Putaran 51 — cabang pencarian juga memakai kartu yang tampil.
+         *
+         * Putaran 47 memperbaiki cabang browse (`total` di bawah), tetapi baris ini terlewat:
+         * grid mode cari dirender dengan `variant: 'catalog'` yang membuang kartu tanpa poster,
+         * jadi catatan bisa menulis "5 hasil" sementara grid menampilkan 1.
+         */
+        setNote(`${visibleCount(runtime.items, 'catalog')} hasil untuk “${state.query}” di ${sourceLabel(state.source)}`);
         return;
     }
     const loaded = state.sections.filter((item) => item.loaded);

@@ -260,8 +260,18 @@ function renderSiteResults() {
         return;
     }
     renderCards(siteGrid, items, { variant: 'source', isBookmarked, episodeOf: latestEpisodeOf });
+    /*
+     * Putaran 51 — angka per situs memakai kartu yang BENAR-BENAR tampil.
+     *
+     * Grid di atas dirender dengan `variant: 'source'`, jadi `visibleCards()` membuang kartu
+     * tanpa poster. Catatan ini dulu memakai `.length` mentah, sehingga menulis
+     * "AnimeKu (3) + Oploverz (1)" sementara grid hanya menampilkan 2 kartu.
+     *
+     * Hitungan tab (putaran 39/41/43) dan ringkasan tab situs (putaran 45) sudah memakai
+     * `visibleCount`; hanya tempat ini yang terlewat.
+     */
     const counts = SITE_SOURCES
-        .map((site) => `${SITE_LABELS[site]} (${items.filter((anime) => siteOfSuggestion(anime) === site).length})`)
+        .map((site) => `${SITE_LABELS[site]} (${visibleCount(items.filter((anime) => siteOfSuggestion(anime) === site), 'source')})`)
         .join(' + ');
     siteNote.innerHTML = String(html`Judul yang sudah tersedia di situs — ${counts}. Klik kartu untuk memutar episodenya; urutan/filter di atas hanya berlaku untuk hasil AniList & Kitsu.`);
 }
