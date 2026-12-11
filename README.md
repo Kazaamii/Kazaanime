@@ -1933,7 +1933,7 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
-### Peta putaran 32–53 (poster donghua & keselarasan angka, Des 2026)
+### Peta putaran 32–54 (poster donghua & keselarasan angka, Des 2026)
 
 Bagian-bagian di bawah ditulis berurutan saat tiap perbaikan dikerjakan, jadi nomornya tidak selalu
 berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
@@ -1958,6 +1958,7 @@ berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
 | 51 | Dua angka mentah terakhir di catatan UI | "5 hasil" → 1; "4 judul" → 2 |
 | 52 | Kartu tidak mengarang kualitas | badge "1080p" palsu → tanpa badge |
 | 53 | Badge "Sub Indo" hanya untuk sumber berbahasa ID | HiAnime tak lagi diklaim Sub Indo |
+| 54 | Percobaan ulang otomatis menghormati batasnya | 1 panel gagal → retry; gagal total → berhenti di 3× |
 
 Yang **tidak** berubah sepanjang putaran ini: kebijakan `imagePolicy: 'blocked'` untuk AnimeXin,
 tanpa proxy gambar dan tanpa spoof Referer. Poster TVmaze (CC BY-SA) tetap dikreditkan di footer
@@ -1993,6 +1994,46 @@ gagal dimuat tetap sama.
 supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di Node, yang membuat
 aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
 gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
+
+### Perubahan perilaku (10 Des 2026 — putaran kelima puluh empat: percobaan ulang otomatis menghormati batasnya)
+
+Panel beranda punya percobaan ulang otomatis bertahap (15 dtk → 45 dtk → 2 mnt, lalu tick
+5 menit). Dua kesalahan logika membuatnya bekerja **kebalikannya**.
+
+**1. `every()` untuk keadaan "sebagian gagal".** Komentarnya menyatakan maksudnya dengan jelas:
+
+```js
+// Sebagian situs gagal (bukan gagal total): beri kesempatan muat ulang otomatis.
+if (sections.every((source) => source.error || source.stale)) scheduleAutoRefresh();
+```
+
+`every()` = **semua** gagal, bukan sebagian. Akibatnya bila satu panel gagal (mis. Oploverz
+timeout, AnimeKu sukses) tidak ada percobaan ulang sama sekali — dan karena `subIndoLastOkAt`
+sudah diperbarui, `sectionNeedsRefresh()` juga diam sampai 15 menit. Panel yang gagal tertinggal
+kosong lengkap dengan tombol "Coba lagi".
+
+**2. Reset streak tanpa syarat.** `autoRetryStreak = 0` dijalankan tepat sebelum penjadwalan,
+sehingga hitungan tiga percobaan tidak pernah bertambah. Kegagalan **total** justru memicu
+percobaan ulang tiap 15 detik **selamanya** — beban ke situs sumber, dan bertentangan dengan
+komentar `AUTO_RETRY_PLAN_MS` sendiri (*"berhenti setelah tiga kali"*).
+
+**Perbaikan.** Pada kedua jalur (Sub Indo & Donghua):
+
+```js
+const healthy = sections.every((source) => !source.error && !source.stale);
+if (healthy) autoRetryStreak = 0;
+else scheduleAutoRefresh();
+```
+
+| Keadaan | Sebelum | Sesudah |
+| --- | --- | --- |
+| 1 dari 2 panel gagal | tidak ada percobaan ulang | jadwal 15 dtk → 45 dtk → 2 mnt |
+| Semua gagal, terus-menerus | ulang tiap 15 dtk selamanya | berhenti setelah 3 kali (tick 5 mnt) |
+| Semua sehat | streak direset | streak direset |
+
+**Verifikasi.** `npm test` **712 tes lulus** (2 tes baru). Tes pertama mensimulasikan logika
+penjadwalan dengan angka nyata (bukan mencocokkan pola kode); tes kedua memeriksa kedua jalur
+sumber. Mutasi mengembalikan kedua pola lama → kedua tes gagal.
 
 ### Perubahan perilaku (10 Des 2026 — putaran kelima puluh tiga: badge "Sub Indo" hanya untuk sumber berbahasa Indonesia)
 
