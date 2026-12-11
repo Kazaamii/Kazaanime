@@ -50,6 +50,33 @@ export function rememberAnime(anime) {
 }
 
 /**
+ * Label badge kartu untuk data situs, PER SUMBER. Hanya situs yang memang berbahasa
+ * Indonesia yang boleh menyebut "Sub Indo".
+ *
+ * `backend:hianime` sengaja TIDAK berlabel "Sub Indo": katalog HiAnime berbahasa Inggris
+ * (lihat hint "Donghua di HiAnime" di js/katalog.js). Sumber yang tidak dikenal juga tidak
+ * diberi label — lebih baik tanpa badge daripada klaim bahasa yang salah.
+ */
+const SOURCE_QUALITY = Object.freeze({
+    'backend:animeku': 'Sub Indo',
+    'backend:oploverz': 'Sub Indo',
+    'backend:animexin': 'Sub Indo',
+    'backend:otakudesu': 'Sub Indo',
+    'backend:samehadaku': 'Sub Indo',
+    'backend:animeindo': 'Sub Indo',
+    'backend:sakunime': 'Sub Indo',
+});
+
+/**
+ * Label bahasa untuk satu sumber. Kosong = jangan menampilkan badge (tidak diklaim).
+ * @param {string|undefined} source
+ * @returns {string}
+ */
+export function sourceQualityLabel(source) {
+    return SOURCE_QUALITY[String(source || '')] || '';
+}
+
+/**
  * @param {import('../api/normalize.js').Anime} anime
  * @param {{variant?: 'default'|'search'|'bookmark'|'source'|'catalog', bookmarked?: boolean, episodeText?: string, episode?: number}} [opts]
  *   episode: episode tujuan link (default 1; "Baru Rilis" memakai episode terbarunya)
@@ -81,7 +108,18 @@ export function cardHTML(anime, { variant = 'default', bookmarked = false, episo
         badge = src ? src.label : statusBadge(anime);
         badgeClass = src ? src.cls : '';
     }
-    if (variant === 'source') quality = 'Sub Indo';
+    /*
+     * Putaran 53 — badge kualitas per SUMBER, jangan menyamakan semuanya "Sub Indo".
+     *
+     * Dulu setiap kartu `variant: 'source'` menulis "Sub Indo", termasuk kartu dari HiAnime —
+     * padahal aplikasi ini sendiri menyatakan "Subtitle HiAnime berbahasa Inggris"
+     * (`js/katalog.js`, bagian "Donghua di HiAnime"). Klaim bahasa yang salah lebih buruk
+     * daripada tidak ada klaim: pengguna memilih judul itu justru karena badge-nya.
+     *
+     * Aturan bukti per episode (`server/lib/subtitle-evidence.js`) sudah melarang klaim bahasa
+     * dari nama situs untuk feed Sub Indo; badge kartu kini mengikuti aturan yang sama.
+     */
+    if (variant === 'source') quality = sourceQualityLabel(anime.source);
     // Katalog situs bukan bukti Sub Indo per judul: tampilkan nomor episode terakhir
     // (atau label netral) sampai halaman episodenya benar-benar diperiksa.
     if (variant === 'catalog') {

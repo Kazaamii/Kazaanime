@@ -1786,7 +1786,8 @@ test('round52: kartu tanpa data kualitas tidak menulis "1080p"', () => {
 
     // Label per varian tetap ada (perilaku lama yang memang benar).
     for (const [variant, expected] of [
-        ['source', /quality = 'Sub Indo';/],
+        // Putaran 53: label `source` kini per SUMBER (HiAnime berbahasa Inggris → tanpa label).
+        ['source', /quality = sourceQualityLabel\(anime\.source\);/],
         ['catalog', /quality = anime\.status === 'UPCOMING' \? 'Segera'/],
         ['search', /quality = anime\.format \|\| 'TV';/],
     ]) {
@@ -1823,4 +1824,69 @@ test('round52: anime tanpa quality menghasilkan badge kosong, bukan "1080p"', as
     // Anime yang MEMANG punya data kualitas tetap menampilkannya.
     const withQuality = String(cardHTML({ ...anime, quality: '720p' }, { variant: 'default' }));
     assert.match(withQuality, /anime-card-quality">720p</, 'data kualitas asli dihormati');
+});
+
+/* ------------------------------------------------------------------ */
+/* 23. Putaran 53 — badge "Sub Indo" hanya untuk sumber berbahasa ID   */
+/* ------------------------------------------------------------------ */
+
+test('round53: kartu HiAnime tidak mengklaim "Sub Indo" (subtitlenya bahasa Inggris)', async () => {
+    /*
+     * Bug nyata di `js/ui/card.js` `cardHTML()`:
+     *
+     *     if (variant === 'source') quality = 'Sub Indo';
+     *
+     * Badge bahasa yang SAMA diberikan ke semua kartu data situs. Panel "Donghua di HiAnime"
+     * (`js/katalog.js`) juga memakai varian itu, padahal hint bagian tersebut menyatakan
+     * *"Subtitle HiAnime berbahasa Inggris"* — aplikasi mengklaim dua hal yang bertentangan
+     * di satu layar.
+     *
+     * Klaim bahasa yang salah lebih buruk daripada tanpa klaim: pengguna memilih judul itu
+     * justru karena badge-nya. Aturan bukti per episode (`server/lib/subtitle-evidence.js`)
+     * sudah melarang menyimpulkan bahasa dari nama situs; badge kartu kini mengikuti aturan itu.
+     */
+    const { cardHTML, sourceQualityLabel } = await import('../../js/ui/card.js');
+    const anime = (source) => ({
+        id: `${source}:1`, title: 'Soul Land', titleAlt: '', image: 'p.jpg', quality: null,
+        status: 'ONGOING', format: 'ONA', score: null, episodes: null, latestEpisode: 200,
+        ids: {}, source, slug: `${source}~soul-land`,
+    });
+    const badgeOf = (source) => {
+        const out = String(cardHTML(anime(source), { variant: 'source' }));
+        const m = out.match(/anime-card-quality">([^<]*)</);
+        return m ? m[1] : '';
+    };
+
+    // Situs berbahasa Indonesia → tetap "Sub Indo".
+    for (const source of ['backend:animeku', 'backend:oploverz', 'backend:animexin', 'backend:otakudesu']) {
+        assert.equal(badgeOf(source), 'Sub Indo', `${source} memang situs Sub Indo`);
+    }
+    // HiAnime berbahasa Inggris → TIDAK boleh mengklaim Sub Indo.
+    assert.equal(sourceQualityLabel('backend:hianime'), '', 'HiAnime tidak boleh berlabel Sub Indo');
+    assert.notEqual(badgeOf('backend:hianime'), 'Sub Indo', 'kartu HiAnime tidak mengklaim Sub Indo');
+    // Sumber tanpa bukti bahasa → jangan mengarang label.
+    assert.equal(sourceQualityLabel('backend:animeonsen'), '', 'sumber tanpa label eksplisit tidak diklaim');
+    assert.equal(sourceQualityLabel(undefined), '');
+
+    // Kode sumber: peta per-sumber dipakai, bukan label seragam.
+    const src = read('js/ui/card.js');
+    assert.match(src, /if \(variant === 'source'\) quality = sourceQualityLabel\(anime\.source\);/,
+        'label source harus bergantung pada sumbernya');
+    assert.doesNotMatch(src, /if \(variant === 'source'\) quality = 'Sub Indo';/,
+        'label seragam "Sub Indo" untuk semua sumber = bug lama');
+    assert.match(src, /'backend:animeku': 'Sub Indo'/);
+});
+
+test('round53: hint katalog & badge kartu tidak lagi bertentangan soal bahasa HiAnime', () => {
+    /*
+     * Regresi silang: hint "Donghua di HiAnime" di js/katalog.js menyatakan subtitle HiAnime
+     * berbahasa Inggris. Badge kartu tidak boleh menyatakan sebaliknya — keduanya harus rujuk
+     * sumber yang sama (`sourceQualityLabel`).
+     */
+    const katalog = read('js/katalog.js');
+    assert.match(katalog, /Subtitle HiAnime berbahasa Inggris/,
+        'hint katalog tetap menyatakan HiAnime berbahasa Inggris');
+    const card = read('js/ui/card.js');
+    assert.doesNotMatch(card, /'backend:hianime':\s*'Sub Indo'/,
+        'badge HiAnime tidak boleh "Sub Indo" selama hint menyatakan bahasa Inggris');
 });
