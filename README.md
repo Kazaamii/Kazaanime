@@ -1933,7 +1933,7 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
-### Peta putaran 32–54 (poster donghua & keselarasan angka, Des 2026)
+### Peta putaran 32–55 (poster donghua & keselarasan angka, Des 2026)
 
 Bagian-bagian di bawah ditulis berurutan saat tiap perbaikan dikerjakan, jadi nomornya tidak selalu
 berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
@@ -1959,6 +1959,7 @@ berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
 | 52 | Kartu tidak mengarang kualitas | badge "1080p" palsu → tanpa badge |
 | 53 | Badge "Sub Indo" hanya untuk sumber berbahasa ID | HiAnime tak lagi diklaim Sub Indo |
 | 54 | Percobaan ulang otomatis menghormati batasnya | 1 panel gagal → retry; gagal total → berhenti di 3× |
+| 55 | Pilihan "matikan blokir" disimpan per server, bukan satu kunci | matikan di 1 server → server lain tetap terlindungi |
 
 Yang **tidak** berubah sepanjang putaran ini: kebijakan `imagePolicy: 'blocked'` untuk AnimeXin,
 tanpa proxy gambar dan tanpa spoof Referer. Poster TVmaze (CC BY-SA) tetap dikreditkan di footer
@@ -1994,6 +1995,65 @@ gagal dimuat tetap sama.
 supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di Node, yang membuat
 aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
 gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
+
+### Perubahan perilaku (10 Des 2026 — putaran kelima puluh lima: "matikan blokir" hanya untuk server yang dipilih)
+
+Tombol **"Matikan blokir"** di bawah pemutar menyimpan pilihan pengguna per server. Kuncinya
+dulu diambil langsung dari `server.id`:
+
+```js
+writeAdBlockOff(server.id, off);                                    // tulis
+if (Object.prototype.hasOwnProperty.call(saved, server.id)) …       // baca
+```
+
+Masalahnya, **hanya server statis** dari `config.js` yang punya `id`. Server hasil scraping
+situs — Oploverz, AnimeKu, AnimeIndo, Samehadaku, dan seterusnya — dibuat di
+`server/sources/*.js` tanpa field itu:
+
+```js
+servers.push({ name: clip(name, 40) || `Server ${servers.length + 1}`, url });
+```
+
+Jadi `server.id` bernilai `undefined` untuk **semua** server backend. Satu kunci `"undefined"`
+di `localStorage` dipakai bersama: pengguna menekan "Matikan blokir" di satu mirror Oploverz,
+lalu lapisan anti-iklan Kazanime ikut mati di setiap server backend lain — termasuk situs yang
+berbeda — tanpa pernah diminta, dan tanpa cara melihatnya dari UI (label tombol hanya
+menyebut server yang sedang aktif).
+
+**Perbaikan.** Kunci dihitung dari identitas yang selalu ada, di modul murni baru
+`js/ui/adblock-key.js`:
+
+```js
+export function adBlockKeyOf(server) {
+    if (!server) return '';
+    const id = String(server.id || '').trim();
+    if (id) return `id:${id}`;                        // server statis: kunci lama dipertahankan
+    const parts = [server.source, server.url, server.name]
+        .map((value) => String(value || '').trim())
+        .filter(Boolean);
+    return parts.length ? `srv:${parts.join('|')}` : '';
+}
+```
+
+`source` + `url` + `name` menunjuk satu server tertentu dan stabil antar-halaman, karena
+`js/api/streams.js` sudah menyaring URL duplikat lewat `seenUrl`. Server statis tetap memakai
+`id:` sehingga pilihan yang sudah tersimpan tidak hilang. `withAdBlockChoice()` juga membuang
+kunci warisan `undefined`/kosong, jadi pilihan lama dari versi sebelumnya tidak diwarisi
+diam-diam oleh server mana pun.
+
+| Keadaan | Sebelum | Sesudah |
+| --- | --- | --- |
+| Matikan di 1 server Oploverz | semua server backend ikut mati | hanya server itu yang mati |
+| Situs lain (AnimeKu, AnimeIndo) | ikut mati tanpa diminta | tetap terlindungi |
+| Server statis ber-`id` | tersimpan di `id` | tetap sama (pilihan lama tidak hilang) |
+| Server tanpa identitas | menulis kunci `undefined` | tidak menulis apa pun |
+
+**Verifikasi.** `npm test` **715 tes lulus** (3 tes baru, 3 tes lama diperbarui). Tes mengimpor
+`js/ui/adblock-key.js` dan memakai bentuk server yang sebenarnya (tanpa `id`), lalu memastikan
+empat server berbeda menghasilkan empat kunci berbeda dan pilihan di satu server tidak
+menyentuh yang lain. Mutasi: kunci dikembalikan ke `server.id` mentah → *"server backend tanpa
+`id` memakai kunci sendiri"* gagal; penghapusan kunci warisan dicabut → tes warisan gagal;
+tombol kembali menulis `server.id` → dua tes gagal.
 
 ### Perubahan perilaku (10 Des 2026 — putaran kelima puluh empat: percobaan ulang otomatis menghormati batasnya)
 

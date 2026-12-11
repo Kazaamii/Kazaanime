@@ -101,14 +101,22 @@ test('player: mematikan blokir melepas lapisan anti-iklan server itu & disimpan 
     // pengguna, dengan default dari config masing-masing.
     const enabledFn = playerCode.slice(playerCode.indexOf('function adBlockEnabled'), playerCode.indexOf('function adBlockEnabled') + 900);
     assert.match(enabledFn, /if \(!isFrameServer\(server\)\) return true;/);
-    assert.match(enabledFn, /if \(isSubIndoServer\(server\)\) return PLAYER\.subIndoGuard\?\.shieldDefault !== false;/);
+    // Putaran 55: default per kelompok dihitung dulu, lalu kunci per server dipakai
+    // lewat `isAdBlockEnabled` (server backend tidak punya `id`).
+    assert.match(enabledFn, /isSubIndoServer\(server\)/);
+    assert.match(enabledFn, /PLAYER\.subIndoGuard\?\.shieldDefault !== false/);
     assert.match(enabledFn, /PLAYER\.externalGuard\?\.shieldDefault/);
+    assert.match(enabledFn, /isAdBlockEnabled\(server, readAdBlockOff\(\), defaultOn\)/,
+        'status blokir dihitung dari kunci per server, bukan `server.id` mentah');
     // mountAdShield menghormati pilihan pengguna.
     const mount = playerCode.slice(playerCode.indexOf('function mountAdShield'), playerCode.indexOf('function mountAdShield') + 700);
     assert.match(mount, /adBlockEnabled\(current\(\)\)/);
     // Handler tombol: tulis pilihan, lepas/pasang lapisan, perbarui tombol.
     const handler = playerCode.slice(playerCode.indexOf("adBlockBtn?.addEventListener"), playerCode.indexOf("adBlockBtn?.addEventListener") + 900);
-    assert.match(handler, /writeAdBlockOff\(server\.id, off\)/);
+    // Putaran 55: kunci stabil dari `adblock-key.js`. `server.id` mentah TIDAK boleh dipakai
+    // karena server backend hasil scraping tidak punya `id` → semua server berbagi satu kunci.
+    assert.match(handler, /writeAdBlockOff\(adBlockKeyOf\(server\), off\)/);
+    assert.doesNotMatch(handler, /writeAdBlockOff\(server\.id/, 'kunci mentah `server.id` tidak boleh kembali');
     assert.match(handler, /removeAdShield\(\)/);
     assert.match(handler, /mountAdShield\(token\)/);
     assert.match(handler, /if \(!isFrameServer\(server\)\) return;/, 'tombol berlaku untuk semua server iframe');
