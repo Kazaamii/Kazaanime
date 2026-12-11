@@ -1933,7 +1933,7 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
-### Peta putaran 32–51 (poster donghua & keselarasan angka, Des 2026)
+### Peta putaran 32–52 (poster donghua & keselarasan angka, Des 2026)
 
 Bagian-bagian di bawah ditulis berurutan saat tiap perbaikan dikerjakan, jadi nomornya tidak selalu
 berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
@@ -1956,6 +1956,7 @@ berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
 | 49 | Cache Donghua menyimpan kartu, bukan slot kosong | setelah reload 2 → 10 kartu |
 | 50 | `partial` sampai ke route lewat jalur browse | cache 600 → 60 detik saat poster menyusul |
 | 51 | Dua angka mentah terakhir di catatan UI | "5 hasil" → 1; "4 judul" → 2 |
+| 52 | Kartu tidak mengarang kualitas | badge "1080p" palsu → tanpa badge |
 
 Yang **tidak** berubah sepanjang putaran ini: kebijakan `imagePolicy: 'blocked'` untuk AnimeXin,
 tanpa proxy gambar dan tanpa spoof Referer. Poster TVmaze (CC BY-SA) tetap dikreditkan di footer
@@ -1991,6 +1992,34 @@ gagal dimuat tetap sama.
 supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di Node, yang membuat
 aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
 gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
+
+### Perubahan perilaku (10 Des 2026 — putaran kelima puluh dua: kartu tidak lagi mengarang kualitas)
+
+Setiap kartu anime menampilkan badge kualitas. Untuk judul yang tidak punya data kualitas, badge
+itu berbunyi **"1080p"** — hasil dari nilai cadangan:
+
+```js
+let quality = anime.quality || '1080p';
+```
+
+`quality` hanya diisi oleh data contoh (`js/data/fallback.js`). AniList & Kitsu tidak pernah
+mengirimnya (`normalize.js` → `quality: p.quality || null`), jadi **setiap kartu beranda,
+pencarian, dan bookmark** mengklaim "1080p" tanpa bukti apa pun — termasuk untuk judul yang
+hanya tersedia 480p atau 720p di situs sumbernya.
+
+**Perbaikan.** Badge hanya dirender bila ada datanya. Varian yang memang punya label sendiri
+tidak berubah:
+
+| Varian | Badge |
+| --- | --- |
+| `default`, `bookmark` | **tidak ada** bila `quality` kosong (dulu: "1080p") |
+| `source` | "Sub Indo" |
+| `catalog` | "Ep N" / "Katalog" / "Segera" |
+| `search` | format ("TV", "Movie", …) |
+| Ada `quality` asli | ditampilkan apa adanya ("720p") |
+
+**Verifikasi.** `npm test` **708 tes lulus** (2 tes baru). Mutasi mengembalikan `'1080p'` →
+kedua tes gagal.
 
 ### Perubahan perilaku (10 Des 2026 — putaran kelima puluh satu: dua angka mentah terakhir di catatan UI)
 

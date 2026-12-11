@@ -1752,3 +1752,75 @@ test('round51: catatan panel "Langsung dari situs" memakai kartu yang tampil', a
     assert.doesNotMatch(src, /SITE_LABELS\[site\]\} \(\$\{items\.filter\(\(anime\) => siteOfSuggestion\(anime\) === site\)\.length\}\)/,
         'panjang mentah di panel situs = bug lama');
 });
+
+/* ------------------------------------------------------------------ */
+/* 22. Putaran 52 — kartu tidak mengarang kualitas "1080p"             */
+/* ------------------------------------------------------------------ */
+
+test('round52: kartu tanpa data kualitas tidak menulis "1080p"', () => {
+    /*
+     * Bug nyata di `js/ui/card.js` `cardHTML()`:
+     *
+     *     let quality = anime.quality || '1080p';
+     *
+     * `quality` hanya diisi oleh data contoh (`js/data/fallback.js`). AniList & Kitsu tidak
+     * pernah mengirimnya — `normalize.js` menulis `quality: p.quality || null` — sehingga
+     * SETIAP kartu beranda, pencarian, dan bookmark menampilkan "1080p" tanpa bukti apa pun.
+     *
+     * Varian yang memang punya label sendiri tidak terpengaruh:
+     *   source  → "Sub Indo"   (klaim Sub Indo, sudah punya bukti per situs)
+     *   catalog → "Ep N" / "Katalog" / "Segera"
+     *   search  → format ("TV", "Movie", …)
+     */
+    const src = read('js/ui/card.js');
+    /*
+     * Periksa KODE, bukan komentar: penjelasan bug di atas memang menyebut pola lamanya
+     * (`anime.quality || '1080p'`), jadi `doesNotMatch` pada seluruh berkas akan menangkap
+     * komentar itu sendiri. Baris komentar (`*` / `//`) dibuang lebih dulu.
+     */
+    const code = src.split('\n').filter((line) => !/^\s*(?:\*|\/\/)/.test(line)).join('\n');
+    assert.match(code, /let quality = anime\.quality \|\| '';/, 'jangan jatuh ke "1080p"');
+    assert.doesNotMatch(code, /anime\.quality \|\| '1080p'/, 'default "1080p" = klaim palsu');
+    assert.match(src, /\$\{quality \? html`<span class="anime-card-quality">\$\{quality\}<\/span>` : ''\}/,
+        'badge kualitas hanya dirender bila ada isinya');
+
+    // Label per varian tetap ada (perilaku lama yang memang benar).
+    for (const [variant, expected] of [
+        ['source', /quality = 'Sub Indo';/],
+        ['catalog', /quality = anime\.status === 'UPCOMING' \? 'Segera'/],
+        ['search', /quality = anime\.format \|\| 'TV';/],
+    ]) {
+        assert.match(src, expected, `varian ${variant} harus tetap punya label sendiri`);
+    }
+});
+
+test('round52: anime tanpa quality menghasilkan badge kosong, bukan "1080p"', async () => {
+    /*
+     * Perilaku nyata: anime hasil AniList/Kitsu (`quality: null`) pada varian default/bookmark.
+     * Dulu badge selalu "1080p"; sekarang tidak ada badge sama sekali.
+     */
+    const { cardHTML } = await import('../../js/ui/card.js');
+    const anime = {
+        id: 'anilist:1', title: 'Contoh', titleAlt: '', image: 'p.jpg',
+        quality: null, status: 'COMPLETED', format: 'TV', score: 8.1,
+        ids: { anilist: 1 }, source: 'anilist', episodes: 12, latestEpisode: null,
+    };
+    /*
+     * `cardHTML` mengembalikan hasil template (bukan string mentah) — ubah dulu, sama seperti
+     * `frontend-media.test.js` yang memakai `String(...)` sebelum mencocokkan markup.
+     */
+    const def = String(cardHTML(anime, { variant: 'default' }));
+    assert.doesNotMatch(def, /anime-card-quality/, 'tanpa data kualitas → tidak ada badge');
+    assert.doesNotMatch(def, /1080p/, 'tidak boleh mengarang 1080p');
+
+    const bookmarked = String(cardHTML(anime, { variant: 'bookmark' }));
+    assert.doesNotMatch(bookmarked, /1080p/, 'kartu bookmark juga tidak mengarang kualitas');
+
+    // Varian yang punya label sendiri tetap menampilkan badge.
+    const asSource = String(cardHTML({ ...anime, source: 'backend:animeku', image: 'p.jpg' }, { variant: 'source' }));
+    assert.match(asSource, /anime-card-quality">Sub Indo</, 'varian source tetap "Sub Indo"');
+
+    // Anime yang MEMANG punya data kualitas tetap menampilkannya.
+    const withQuality = String(cardHTML({ ...anime, quality: '720p' }, { variant: 'default' }));
+    assert.match(withQuality, /anime-card-quality">720p</, 'data kualitas asli dihormati');
+});
