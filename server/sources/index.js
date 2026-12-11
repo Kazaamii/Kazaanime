@@ -582,6 +582,16 @@ export function createRegistry({
                     },
                     fallback: false,
                     stale: found.cache === 'stale',
+                    /*
+                     * Putaran 50 — `partial` dari `withSafeImages` diteruskan.
+                     *
+                     * Flag itu dipasang dengan `Object.defineProperty` (non-enumerable), dan
+                     * `[...safe]` menyalin lewat ITERATOR — hanya indeks, tanpa properti apa pun.
+                     * Jadi `items` di atas TIDAK membawa `partial`; harus dibaca dari `safe`.
+                     * Tanpa ini, route mengira pencarian sudah lengkap dan membekukan cache CDN
+                     * 10 menit padahal poster baru terisi sebagian (aturan putaran 37 hilang).
+                     */
+                    partial: Boolean(safe.partial),
                     errors: found.error ? [describeError(found.error)] : [],
                 };
             }
@@ -622,6 +632,8 @@ export function createRegistry({
                     },
                     fallback: false,
                     stale: found.cache === 'stale' || feed.cache === 'stale',
+                    // Putaran 50 — `[...safe]` membuang flag non-enumerable; baca dari array asli.
+                    partial: Boolean(safe.partial),
                     // Kegagalan metadata ikut dilaporkan: dulu tersembunyi sehingga bagian
                     // Donghua tampak kosong tanpa penjelasan.
                     errors: [feed.error, found.error].filter(Boolean).map((error) => describeError(error)),
@@ -646,14 +658,17 @@ export function createRegistry({
              * sehingga SEMUA kartu jatuh ke placeholder. Sekarang jalur ini ikut mengganti
              * gambar sumber `blocked` dengan poster metadata, sama seperti beranda.
              */
+            const safeItems = await withSafeImages(Array.isArray(r.value?.items) ? r.value.items : []);
             const pageData = r.value && typeof r.value === 'object'
-                ? { ...r.value, items: [...await withSafeImages(Array.isArray(r.value.items) ? r.value.items : [])] }
+                ? { ...r.value, items: [...safeItems] }
                 : r.value;
             return {
                 source: adapter.id,
                 data: pageData,
                 fallback: false,
                 stale: r.cache === 'stale',
+                // Putaran 50 — `[...safeItems]` membuang flag non-enumerable; baca dari array asli.
+                partial: Boolean(safeItems.partial),
                 errors: r.error ? [describeError(r.error)] : [],
             };
         },

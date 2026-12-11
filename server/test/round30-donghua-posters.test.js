@@ -1617,3 +1617,66 @@ test('round49: panel Donghua terisi penuh walau sebagian judulnya tanpa poster',
     assert.equal(lama, 5, 'perilaku lama: 7 slot panel terbuang');
     assert.equal(baru, 9, 'sekarang semua judul berposter masuk panel');
 });
+
+/* ------------------------------------------------------------------ */
+/* 20. Putaran 50 — `partial` dari withSafeImages sampai ke route      */
+/* ------------------------------------------------------------------ */
+
+test('round50: `partial` dari withSafeImages tidak hilang saat array disalin', async () => {
+    /*
+     * Bug nyata di `server/sources/index.js` — TIGA jalur browse:
+     *
+     *     const safe = await withSafeImages(raw);
+     *     const items = [...safe];           // partial tidak ikut tersalin
+     *     return { data: { items }, ... };   // tanpa `partial`
+     *
+     * `withSafeImages` memasang flag lewat `Object.defineProperty` (non-enumerable), dan
+     * array spread menyalin lewat ITERATOR — hanya indeks. Flag-nya hilang, sehingga route
+     * membaca `Boolean(undefined) = false` dan memakai `s-maxage=600` untuk respons yang
+     * posternya baru terisi sebagian. Itu persis regresi putaran 37.
+     *
+     * Jalur yang terkena: browse?q=, browse?filter=donghua, dan browse halaman berpaginasi
+     * (bagian "Donghua di AnimeXin" di tab Donghua — animexin satu-satunya sumber blocked).
+     */
+    // 1) Bukti mekanisme: spread membuang properti non-enumerable.
+    const asli = [{ title: 'a' }];
+    Object.defineProperty(asli, 'partial', { value: true });
+    assert.equal(asli.partial, true, 'array asli membawa flag');
+    assert.equal([...asli].partial, undefined, 'spread membuang flag — inilah sumber bug');
+    assert.equal(Boolean([...asli].partial), false, 'route akan membaca false');
+
+    // 2) Bukti bahwa flag itu BERPENGARUH pada cache CDN.
+    const items = [{ image: null }, { image: null }, { image: 'x' }];
+    const cdn = { cdnMaxAge: 600, cdnStale: 1800 };
+    assert.equal(cacheHeadersFor({ data: { items }, partial: false }, cdn), 'public, max-age=60, s-maxage=600, stale-while-revalidate=1800',
+        'tanpa partial: respons tipis dibekukan 10 menit');
+    assert.equal(cacheHeadersFor({ data: { items }, partial: true }, cdn), 'public, max-age=60, s-maxage=60, stale-while-revalidate=1800',
+        'dengan partial: hanya 60 detik');
+
+    // 3) Perilaku ujung-ke-ujung: adapter blocked + anggaran habis → registry.browse melaporkan partial.
+    const slowItems = [
+        { title: 'Satu', slug: 's1', image: 'https://animexin.test/raw/1.jpg', source: 'animexin' },
+        { title: 'Dua', slug: 's2', image: 'https://animexin.test/raw/2.jpg', source: 'animexin' },
+    ];
+    const A = stubSource('animexin', slowItems);
+    const metadata = {
+        cachedImage: () => null,
+        lookupImage: () => new Promise((r) => setTimeout(() => r({ image: 'https://s4.anilist.co/late.jpg' }), 150)),
+    };
+    const registry = createRegistry({ adapters: [A], metadata, cache: new TtlCache(), ttl: TTL, enrichImages: true, enrichBudgetMs: 20 });
+
+    const donghua = await registry.browse({ source: 'animexin', filter: 'donghua' });
+    assert.equal(donghua.partial, true, 'browse donghua: poster belum selesai → partial harus sampai');
+    assert.equal(donghua.data.items.length, 2, 'judulnya tetap dikirim');
+
+    const search = await registry.browse({ source: 'animexin', q: 'satu' });
+    assert.equal(search.partial, true, 'browse?q=: partial juga harus sampai');
+
+    const halaman = await registry.browse({ source: 'animexin', filter: 'all' });
+    assert.equal(halaman.partial, true, 'browse halaman: partial juga harus sampai');
+
+    // 4) Kode sumber: ketiga jalur membaca flag dari array ASLI, bukan dari salinannya.
+    const src = read('server/sources/index.js');
+    const pola = src.match(/partial: Boolean\((?:safe|safeItems)\.partial\)/g) || [];
+    assert.equal(pola.length, 3, 'tiga jalur browse harus meneruskan partial dari array asli');
+});

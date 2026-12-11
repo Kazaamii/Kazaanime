@@ -1933,7 +1933,7 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
-### Peta putaran 32–49 (poster donghua & keselarasan angka, Des 2026)
+### Peta putaran 32–50 (poster donghua & keselarasan angka, Des 2026)
 
 Bagian-bagian di bawah ditulis berurutan saat tiap perbaikan dikerjakan, jadi nomornya tidak selalu
 berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
@@ -1954,6 +1954,7 @@ berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
 | 47 | Katalog memakai kartu yang benar-benar tampil | pratinjau 3 → 6 kartu; catatan 10 → 7 judul |
 | 48 | Panel Sub Indo memotong dari kartu yang tampil | panel kosong tanpa pesan → 6 kartu |
 | 49 | Cache Donghua menyimpan kartu, bukan slot kosong | setelah reload 2 → 10 kartu |
+| 50 | `partial` sampai ke route lewat jalur browse | cache 600 → 60 detik saat poster menyusul |
 
 Yang **tidak** berubah sepanjang putaran ini: kebijakan `imagePolicy: 'blocked'` untuk AnimeXin,
 tanpa proxy gambar dan tanpa spoof Referer. Poster TVmaze (CC BY-SA) tetap dikreditkan di footer
@@ -1989,6 +1990,41 @@ gagal dimuat tetap sama.
 supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di Node, yang membuat
 aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
 gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
+
+### Perubahan perilaku (10 Des 2026 — putaran kelima puluh: flag `partial` sampai ke route lewat jalur browse)
+
+Putaran 46 memperbaiki **kapan** `partial` dipasang. Putaran 50 menemukan bahwa flag itu **tidak
+pernah sampai** ke route pada tiga jalur `browse`:
+
+```js
+const safe = await withSafeImages(raw);
+const items = [...safe];            // partial tidak ikut tersalin
+return { data: { items }, ... };    // tanpa `partial`
+```
+
+`withSafeImages` memasang flag dengan `Object.defineProperty` (non-enumerable), sedangkan array
+spread menyalin lewat **iterator** — hanya indeks, tanpa properti apa pun. Flag-nya hilang, route
+membaca `Boolean(undefined) = false`, dan respons yang posternya baru terisi sebagian dibekukan
+`s-maxage=600` alih-alih 60 detik. Itu **regresi persis putaran 37**.
+
+| Jalur | Bagian UI yang terkena |
+| --- | --- |
+| `browse?q=` | pencarian di dalam satu situs |
+| `browse?filter=donghua` | tab Donghua → "Donghua di AnimeXin" |
+| `browse` (berpaginasi) | halaman katalog situs |
+
+Jalur ini nyata dipakai: animexin adalah **satu-satunya** sumber `imagePolicy: 'blocked'`, dan
+bagian "Donghua di AnimeXin" di `js/katalog.js` memanggilnya langsung.
+
+**Perbaikan.** Ketiga jalur membaca flag dari array **asli**:
+`partial: Boolean(safe.partial)`.
+
+Membuat `partial` enumerable **tidak** menyelesaikannya — spread tetap membuangnya (diuji).
+
+**Verifikasi.** `npm test` **704 tes lulus** (1 tes baru, 4 bagian). Tes menguji mekanisme spread,
+efeknya pada `Cache-Control` (`600` vs `60`), perilaku ujung-ke-ujung lewat `registry.browse()`
+dengan adapter `blocked` + anggaran habis, dan kode sumber ketiga jalur. Mutasi membuang ketiganya →
+gagal.
 
 ### Perubahan perilaku (10 Des 2026 — putaran keempat puluh sembilan: cache Donghua menyimpan kartu, bukan slot kosong)
 
