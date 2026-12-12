@@ -1933,7 +1933,7 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
-### Peta putaran 32–55 (poster donghua & keselarasan angka, Des 2026)
+### Peta putaran 32–56 (poster donghua & keselarasan angka, Des 2026)
 
 Bagian-bagian di bawah ditulis berurutan saat tiap perbaikan dikerjakan, jadi nomornya tidak selalu
 berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
@@ -1960,6 +1960,7 @@ berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
 | 53 | Badge "Sub Indo" hanya untuk sumber berbahasa ID | HiAnime tak lagi diklaim Sub Indo |
 | 54 | Percobaan ulang otomatis menghormati batasnya | 1 panel gagal → retry; gagal total → berhenti di 3× |
 | 55 | Pilihan "matikan blokir" disimpan per server, bukan satu kunci | matikan di 1 server → server lain tetap terlindungi |
+| 56 | Sinkronisasi bookmark memakai aturan anime yang sama | 1 anime dengan ID AniList & MAL → 1 entri, bukan 2 |
 
 Yang **tidak** berubah sepanjang putaran ini: kebijakan `imagePolicy: 'blocked'` untuk AnimeXin,
 tanpa proxy gambar dan tanpa spoof Referer. Poster TVmaze (CC BY-SA) tetap dikreditkan di footer
@@ -1995,6 +1996,65 @@ gagal dimuat tetap sama.
 supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di Node, yang membuat
 aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
 gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
+
+### Perubahan perilaku (10 Des 2026 — putaran kelima puluh enam: sinkronisasi bookmark memakai aturan anime yang sama)
+
+Sinkronisasi akun (`services/account-sync.js`) punya aturan pencocokan sendiri saat menarik
+bookmark dari server:
+
+```js
+const keyOf = (item) => {
+    const id = item.ids?.anilist || item.ids?.mal || item.ids?.kitsu || item.id;
+    return id ? `id:${id}` : (item.title ? `t:${String(item.title).toLowerCase()}|${item.episode ?? ''}` : null);
+};
+```
+
+Aturan itu mengambil **satu** id saja, padahal seluruh aplikasi memakai `isSameAnime()`
+(`js/api/normalize.js`) yang membandingkan **per jenis**: AniList dengan AniList, MAL dengan
+MAL. Dua akibat nyata:
+
+**1. Satu anime tersimpan dua kali.** Satu perangkat menyimpan dari AniList
+(`Bocchi the Rock!`, `anilist:130003`); perangkat lain menyimpannya dari MAL (`mal:47917`).
+Kuncinya `id:130003` vs `id:47917` → berbeda, jadi keduanya masuk daftar. Halaman Bookmark
+menampilkan judul yang sama dua kali, dan tombol hapus tidak bisa menghapus keduanya
+sekaligus (tombol itu memakai `isSameAnime`, yang menganggap keduanya satu anime).
+
+**2. Bookmark yang lebih baru dari server tidak pernah tersimpan.**
+
+```js
+if (next.length !== (record.bookmarks || []).length) {   // ← hanya saat JUMLAH berubah
+    record.bookmarks = next;
+    updated += 1;
+}
+```
+
+Bookmark yang sama tetapi diperbarui di server (judul/poster diperbaiki, `addedAt` baru)
+menghasilkan jumlah entri yang sama → dianggap "tidak ada perubahan". `push()` yang berjalan
+sesudah `pull()` lalu mengirim balik data lokal yang **lama**, menimpa perbaikan itu.
+
+**Perbaikan.** `js/services/bookmark-merge.js` (baru, murni tanpa DOM) memakai `isSameAnime()`
+dan menghitung perubahan dari **isi**, bukan panjang daftar:
+
+```js
+export function mergeBookmarks(local, remote, { max = 300, same = isSameAnime } = {}) { … }
+// → { list, changed, added, replaced }
+```
+
+`account-sync.js` sekarang hanya menulis bila `merged.changed`. Perbandingan isi
+(`differentContent`) membuat penggabungan daftar dengan dirinya sendiri tetap `changed:false`,
+sehingga membuka halaman tidak menulis ulang record tanpa sebab.
+
+| Keadaan | Sebelum | Sesudah |
+| --- | --- | --- |
+| Anime sama, ID AniList di satu perangkat & MAL di perangkat lain | 2 entri (judul ganda) | 1 entri |
+| Bookmark sama, isi lebih baru di server | dibuang, lalu ditimpa `push()` | entri terbaru menang |
+| Tidak ada perubahan | record tetap ditulis saat panjang sama | tidak ditulis (`changed:false`) |
+| ID benar-benar berbeda | 2 entri | 2 entri (tidak berubah) |
+
+**Verifikasi.** `npm test` **718 tes lulus** (3 tes baru). Tes memakai bentuk data nyata
+(`anilist:130003` vs `mal:47917`) dan memeriksa `changed` untuk perubahan yang tidak mengubah
+jumlah. Mutasi: `keyOf` lama dikembalikan → tes 12 gagal; `changed` kembali dihitung dari
+panjang → tes 12 & 13 gagal; `account-sync` berhenti memakai merge → tes 14 gagal.
 
 ### Perubahan perilaku (10 Des 2026 — putaran kelima puluh lima: "matikan blokir" hanya untuk server yang dipilih)
 
