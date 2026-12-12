@@ -1933,7 +1933,7 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
-### Peta putaran 32–57 (poster donghua & keselarasan angka, Des 2026)
+### Peta putaran 32–58 (poster donghua & keselarasan angka, Des 2026)
 
 Bagian-bagian di bawah ditulis berurutan saat tiap perbaikan dikerjakan, jadi nomornya tidak selalu
 berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
@@ -1962,6 +1962,7 @@ berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
 | 55 | Pilihan "matikan blokir" disimpan per server, bukan satu kunci | matikan di 1 server → server lain tetap terlindungi |
 | 56 | Sinkronisasi bookmark memakai aturan anime yang sama | 1 anime dengan ID AniList & MAL → 1 entri, bukan 2 |
 | 57 | Panel "Langsung dari situs" = kartu yang tampil | semua hasil tanpa poster → panel hilang + sebabnya |
+| 58 | Domain sah tidak dicap terblokir | CNAME saja → tidak diblokir; server sehat tidak diturunkan |
 
 Yang **tidak** berubah sepanjang putaran ini: kebijakan `imagePolicy: 'blocked'` untuk AnimeXin,
 tanpa proxy gambar dan tanpa spoof Referer. Poster TVmaze (CC BY-SA) tetap dikreditkan di footer
@@ -1997,6 +1998,63 @@ gagal dimuat tetap sama.
 supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di Node, yang membuat
 aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
 gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
+
+### Perubahan perilaku (10 Des 2026 — putaran kelima puluh delapan: domain sah tidak lagi dicap "terblokir")
+
+Pemeriksaan reputasi host memakai AdGuard DNS (DoH). Parser menjawab → `isBlockedResult()`:
+
+```js
+export const isBlockedResult = (status, answers, addresses) => status !== 0
+    || !answers
+    || addresses.every((ip) => ['0.0.0.0', '::', '::1'].includes(String(ip).trim()));
+```
+
+Dua kesalahan di satu baris:
+
+1. **`addresses.every(...)` bernilai `true` untuk array KOSONG.** Banyak domain sah menjawab
+   `NOERROR` dengan bagian answer berisi **CNAME saja**; parser hanya mengumpulkan A/AAAA,
+   jadi `addresses = []` → domain itu dicap "Ada di daftar blokir AdGuard DNS".
+2. **`!answers`** menganggap `ancount = 0` sebagai blokir. `NOERROR` tanpa jawaban bukan bukti
+   apa pun — hanya berarti tidak ada A/AAAA (mis. domain dengan AAAA saja).
+
+Dampaknya sampai ke layar, bukan sekadar label:
+
+```
+/api/ads/check → { blocked: true, source: 'adguard-dns' }
+  → js/services/adblock.js annotateRisk()  → server.adRisk = true
+  → js/watch.js guardAdServers()           → demoteAdRisk() menaruh server itu PALING BELAKANG
+```
+
+Server video yang sehat kehilangan giliran (pemutaran otomatis memakai server lain), dan
+pengguna melihat peringatan yang salah.
+
+**Perbaikan.** Blokir hanya bila jawabannya negatif (NXDOMAIN/SERVFAIL/REFUSED) atau **semua**
+alamat yang terbaca memang alamat penolakan. Tanpa alamat terbaca hasilnya "tidak tahu"
+(`false`) — lebih baik tidak menandai daripada menurunkan server yang berfungsi.
+
+```js
+if (status !== 0) return true;
+const list = Array.isArray(addresses) ? addresses : [];
+if (!list.length) return false;
+return list.every((ip) => ['0.0.0.0', '::', '::1'].includes(String(ip).trim()));
+```
+
+| Keadaan | Sebelum | Sesudah |
+| --- | --- | --- |
+| `NOERROR` + IP normal | tidak diblokir | tidak diblokir |
+| `NOERROR` + hanya CNAME (tanpa A/AAAA) | **diblokir** (salah) | tidak diblokir |
+| `NOERROR` + `ancount = 0` | **diblokir** (salah) | tidak diblokir |
+| `NOERROR` + `0.0.0.0` | diblokir | diblokir |
+| `NXDOMAIN` / `SERVFAIL` | diblokir | diblokir |
+| Campuran IP asli + `0.0.0.0` | tidak diblokir | tidak diblokir |
+
+**Verifikasi.** `npm test` **721 tes lulus** (2 tes baru, 1 tes lama diperbarui). Tes menyusun
+paket DNS tiruan berisi **CNAME saja** dan menjalankannya lewat filter lengkap
+(`createDnsFilter`), jadi yang diuji adalah rantai nyata, bukan hanya fungsi pembandingnya.
+Tes lama yang berbunyi `isBlockedResult(0, 0, []) === true` dengan komentar *"tanpa Answer =
+diblokir daftar"* ternyata **mengunci bug** dan sudah diperbaiki. Mutasi: logika lama
+dikembalikan → 2 tes gagal; hanya array kosong yang diperbaiki (ancount 0 masih blokir) →
+2 tes gagal.
 
 ### Perubahan perilaku (10 Des 2026 — putaran kelima puluh tujuh: panel "Langsung dari situs" diukur dari kartu yang tampil)
 
