@@ -201,9 +201,21 @@ test('dns: packet encoder & parser wireformat', () => {
     assert.deepEqual(parseDnsResponse(dnsPacket('a.b.example', ['0.0.0.0'])).addresses, ['0.0.0.0']);
     assert.equal(parseDnsResponse(dnsPacket('a.b.example', [], 3)).status, 3);
     assert.equal(isBlockedResult(0, 1, ['0.0.0.0']), true);
-    assert.equal(isBlockedResult(0, 0, []), true, 'tanpa Answer = diblokir daftar');
-    assert.equal(isBlockedResult(3, 0, []), true);
+    /*
+     * Putaran 58 — tes lama di sini berbunyi
+     *     assert.equal(isBlockedResult(0, 0, []), true, 'tanpa Answer = diblokir daftar');
+     * dan itu MENGUNCI bug: `NOERROR` tanpa jawaban A/AAAA bukan bukti blokir. Domain sah yang
+     * hanya mengembalikan CNAME (atau hanya AAAA) menghasilkan `addresses = []`, lalu dicap
+     * "Ada di daftar blokir AdGuard DNS" — server video yang sehat ikut diturunkan ke urutan
+     * terakhir oleh `demoteAdRisk()`. Sekarang hasil tanpa alamat = "tidak tahu" (false).
+     */
+    assert.equal(isBlockedResult(0, 0, []), false, 'NOERROR tanpa Answer bukan bukti blokir');
+    assert.equal(isBlockedResult(0, 1, []), false, 'jawaban hanya CNAME (tanpa A/AAAA) bukan blokir');
+    assert.equal(isBlockedResult(3, 0, []), true, 'NXDOMAIN tetap blokir');
+    assert.equal(isBlockedResult(2, 1, []), true, 'SERVFAIL tetap blokir');
     assert.equal(isBlockedResult(0, 1, ['104.21.32.1']), false);
+    assert.equal(isBlockedResult(0, 2, ['104.21.32.1', '0.0.0.0']), false, 'satu alamat asli = tidak diblokir');
+    assert.equal(isBlockedResult(0, 2, ['0.0.0.0', '::']), true, 'semua alamat penolakan = diblokir');
     assert.throws(() => parseDnsResponse(new Uint8Array(4)));
 });
 
@@ -528,4 +540,62 @@ test('components.css: gaya panduan iklan ada dan modal bisa di-scroll di ponsel'
     }
     assert.match(componentsCss, /\.ad-guide-container\{[^}]*max-height:min\(88vh/);
     assert.match(componentsCss, /\.ad-guide-container\{[^}]*overflow-y:auto/);
+});
+
+/* ------------------------------------------------------------------ */
+/* Putaran 58 — host sah tidak boleh dicap "terblokir"                 */
+/* ------------------------------------------------------------------ */
+/*
+ * Bug: `isBlockedResult()` memakai `addresses.every(...)`, yang bernilai `true` untuk array
+ * KOSONG. Domain sah yang menjawab `NOERROR` dengan CNAME saja (tanpa A/AAAA yang bisa dibaca
+ * parser) menghasilkan `addresses = []`, lalu dicap terblokir oleh daftar AdGuard DNS.
+ *
+ * Rantai dampaknya nyata dan sampai ke layar:
+ *   /api/ads/check  → { blocked: true, source: 'adguard-dns' }
+ *   js/services/adblock.js annotateRisk() → server.adRisk = true
+ *   js/watch.js guardAdServers() → demoteAdRisk() menaruh server itu PALING BELAKANG
+ * Jadi server video yang sehat kehilangan giliran, dan pengguna melihat peringatan yang salah.
+ */
+test('putaran 58: domain yang menjawab CNAME saja tidak dilaporkan terblokir', async () => {
+    /*
+     * Paket DNS tiruan: NOERROR (0), satu answer berupa CNAME (type 5, RDLENGTH 0).
+     * Parser hanya mengumpulkan A (type 1) dan AAAA (type 28), jadi `addresses` kosong —
+     * persis keadaan yang dulu salah ditafsirkan.
+     */
+    const cnameOnly = Buffer.from([
+        0x12, 0x34,             // ID
+        0x81, 0x80,             // flags: response, recursion desired+available
+        0x00, 0x01,             // QDCOUNT = 1
+        0x00, 0x01,             // ANCOUNT = 1
+        0x00, 0x00, 0x00, 0x00, // NSCOUNT / ARCOUNT
+        // Question: example.com A IN
+        0x07, 0x65, 0x78, 0x61, 0x6d, 0x70, 0x6c, 0x65, 0x03, 0x63, 0x6f, 0x6d, 0x00,
+        0x00, 0x01, 0x00, 0x01,
+        // Answer: nama (pointer), type CNAME (5), class IN, TTL 60, RDLENGTH 0
+        0xc0, 0x0c,
+        0x00, 0x05, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3c, 0x00, 0x00,
+    ]);
+    const parsed = parseDnsResponse(cnameOnly);
+    assert.equal(parsed.status, 0, 'prasyarat: jawabannya NOERROR');
+    assert.equal(parsed.answers, 1, 'ada satu answer (CNAME)');
+    assert.deepEqual(parsed.addresses, [], 'tidak ada A/AAAA yang bisa dibaca');
+
+    assert.equal(isBlockedResult(parsed.status, parsed.answers, parsed.addresses), false,
+        'NOERROR + CNAME saja BUKAN bukti diblokir');
+
+    // Dan lewat filter lengkap: host itu harus dilaporkan "tidak diblokir" (false), bukan true.
+    const dns = createDnsFilter({
+        enabled: true,
+        fetchImpl: async () => new Response(cnameOnly, { status: 200 }),
+    });
+    const hasil = await dns.checkMany(['video.example']);
+    assert.equal(hasil['video.example'], false, 'host sehat tidak boleh ditandai terblokir');
+
+    // Pembanding: jawaban 0.0.0.0 dari daftar blokir TETAP dilaporkan terblokir.
+    const blockedDns = createDnsFilter({
+        enabled: true,
+        fetchImpl: async () => new Response(dnsPacket('video.example', ['0.0.0.0']), { status: 200 }),
+    });
+    assert.equal((await blockedDns.checkMany(['video.example']))['video.example'], true,
+        'alamat penolakan tetap dianggap terblokir');
 });

@@ -104,10 +104,30 @@ export function parseDnsResponse(data) {
     return { status, answers: ancount, addresses };
 }
 
-/** Apakah hasil DNS berarti "diblokir daftar blokir"? */
-export const isBlockedResult = (status, answers, addresses) => status !== 0
-    || !answers
-    || addresses.every((ip) => ['0.0.0.0', '::', '::1'].includes(String(ip).trim()));
+/**
+ * Apakah hasil DNS berarti "diblokir daftar blokir"?
+ *
+ * Putaran 58 — dua kesalahan yang membuat domain SAH dilaporkan terblokir:
+ *
+ *  1. `addresses.every(...)` bernilai `true` untuk array KOSONG. Banyak domain sah menjawab
+ *     `NOERROR` dengan bagian answer berisi CNAME saja (tanpa A/AAAA yang bisa dibaca parser
+ *     di atas); `addresses` jadi `[]` dan domain itu dicap "Ada di daftar blokir AdGuard DNS".
+ *     Akibatnya `adRisk` menyala dan server video yang berfungsi DITURUNKAN ke urutan paling
+ *     belakang (`demoteAdRisk`), jadi pemutaran otomatis memakai server lain.
+ *
+ *  2. `!answers` menganggap `ancount = 0` sebagai blokir. `NOERROR` tanpa jawaban bukan bukti
+ *     blokir — itu hanya "tidak ada A/AAAA" (mis. domain tanpa alamat IPv4, atau hanya AAAA).
+ *
+ * Yang benar: blokir hanya bila jawabannya NEGATIF (NXDOMAIN/REFUSED/…) atau **semua** alamat
+ * yang terbaca memang alamat penolakan. Tanpa alamat terbaca, hasilnya "tidak tahu" (`false`),
+ * bukan "diblokir" — lebih baik tidak menandai daripada menurunkan server yang sehat.
+ */
+export const isBlockedResult = (status, answers, addresses) => {
+    if (status !== 0) return true;                       // NXDOMAIN / SERVFAIL / REFUSED
+    const list = Array.isArray(addresses) ? addresses : [];
+    if (!list.length) return false;                      // NOERROR tanpa A/AAAA: bukan bukti blokir
+    return list.every((ip) => ['0.0.0.0', '::', '::1'].includes(String(ip).trim()));
+};
 
 /**
  * @param {{
