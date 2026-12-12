@@ -313,3 +313,69 @@ test('halaman tonton: judul berada di ATAS player', () => {
     const row = watchHtml.slice(title, watchHtml.indexOf('</div>', watchHtml.indexOf('id="watchBookmarkBtn"')));
     assert.match(row, /id="watchBookmarkBtn"/);
 });
+
+/* ------------------------------------------------------------------ */
+/* Putaran 56 — sinkronisasi memakai aturan anime yang sama            */
+/* ------------------------------------------------------------------ */
+/*
+ * Bug: `pull()` punya aturan pencocokan sendiri (`keyOf`) yang mengambil SATU id
+ * (`anilist || mal || kitsu`), padahal seluruh aplikasi memakai `isSameAnime()` (id sejenis
+ * yang sama-sama ada = penentu). Dua akibat nyata:
+ *
+ *  1. Satu anime tersimpan dua kali bila satu perangkat punya `anilist` dan perangkat lain
+ *     punya `mal` (Bocchi the Rock!: anilist 130003 vs mal 47917). Halaman Bookmark
+ *     menampilkan judul ganda.
+ *  2. `next.length !== record.bookmarks.length` hanya menulis saat JUMLAH berubah, jadi
+ *     bookmark yang sama tetapi lebih baru dari server dibuang — lalu `push()` sesudahnya
+ *     mengirim balik data lokal yang lama.
+ */
+test('putaran 56: anime sama dengan ID berbeda jenis tidak tersimpan dua kali', async () => {
+    const { mergeBookmarks } = await import('../../js/services/bookmark-merge.js');
+
+    // Data nyata: satu perangkat menyimpan dari AniList, perangkat lain dari MAL.
+    const lokal = { title: 'Bocchi the Rock!', ids: { anilist: 130003, mal: null }, addedAt: 1000 };
+    const server = { title: 'Bocchi the Rock!', ids: { anilist: null, mal: 47917 }, addedAt: 2000 };
+
+    const hasil = mergeBookmarks([lokal], [server]);
+    assert.equal(hasil.list.length, 1,
+        'isSameAnime() menganggap keduanya satu anime — merge tidak boleh menyimpan dua');
+    assert.equal(hasil.changed, true);
+
+    // ID yang benar-benar berbeda tetap dua entri (bukan menelan judul lain).
+    const lain = { title: 'Dandadan', ids: { anilist: 171018 }, addedAt: 3000 };
+    const dua = mergeBookmarks([lokal], [server, lain]);
+    assert.equal(dua.list.length, 2);
+});
+
+test('putaran 56: bookmark yang sama tetapi lebih baru dari server tetap tersimpan', async () => {
+    const { mergeBookmarks } = await import('../../js/services/bookmark-merge.js');
+
+    // Jumlah entri TIDAK berubah: 1 lokal → 1 hasil. Dulu `next.length !== local.length`
+    // bernilai false, jadi isi yang lebih baru tidak pernah ditulis ke penyimpanan.
+    const lokal = { title: 'Frieren', ids: { anilist: 1 }, addedAt: 1000, image: null };
+    const baru = { title: 'Frieren', ids: { anilist: 1 }, addedAt: 5000, image: 'https://x/y.jpg' };
+
+    const hasil = mergeBookmarks([lokal], [baru]);
+    assert.equal(hasil.list.length, 1);
+    assert.equal(hasil.changed, true, 'jumlah sama bukan berarti tidak ada perubahan');
+    assert.equal(hasil.replaced, 1);
+    assert.equal(hasil.list[0].addedAt, 5000, 'entri terbaru yang menang');
+    assert.equal(hasil.list[0].image, 'https://x/y.jpg', 'poster baru ikut tersimpan');
+
+    // Tanpa perubahan sama sekali, jangan menulis (tidak memicu render ulang).
+    const diam = mergeBookmarks([baru], [baru]);
+    assert.equal(diam.changed, false);
+    assert.equal(diam.list.length, 1);
+});
+
+test('putaran 56: account-sync memakai merge bersama, bukan aturan kunci sendiri', () => {
+    const kode = read('js/services/account-sync.js')
+        .split('\n').filter((baris) => !/^\s*(?:\*|\/\/)/.test(baris)).join('\n');
+
+    assert.match(kode, /import \{ mergeBookmarks \} from '\.\/bookmark-merge\.js';/);
+    assert.match(kode, /mergeBookmarks\(record\.bookmarks, remote\.bookmarks\)/);
+    assert.match(kode, /if \(merged\.changed\)/, 'perubahan dihitung dari isi, bukan panjang daftar');
+    assert.doesNotMatch(kode, /next\.length !== \(record\.bookmarks \|\| \[\]\)\.length/,
+        'perbandingan panjang daftar tidak boleh kembali');
+    assert.doesNotMatch(kode, /const keyOf = \(item\)/, 'aturan kunci sendiri tidak boleh kembali');
+});

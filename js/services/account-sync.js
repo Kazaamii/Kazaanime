@@ -17,6 +17,7 @@ import * as auth from './auth.js';
 import { readCurrentRecord } from './auth.js';
 import { storage } from './storage.js';
 import { STORAGE_KEYS } from '../config.js';
+import { mergeBookmarks } from './bookmark-merge.js';
 
 let cachedStatus = null;
 let statusAt = 0;
@@ -87,21 +88,19 @@ export async function pull() {
             updated += 1;
         }
         if (Array.isArray(remote.bookmarks) && remote.bookmarks.length) {
-            const keyOf = (item) => {
-                if (!item || typeof item !== 'object') return null;
-                const id = item.ids?.anilist || item.ids?.mal || item.ids?.kitsu || item.id;
-                return id ? `id:${id}` : (item.title ? `t:${String(item.title).toLowerCase()}|${item.episode ?? ''}` : null);
-            };
-            const merged = new Map();
-            for (const item of [...(Array.isArray(record.bookmarks) ? record.bookmarks : []), ...remote.bookmarks]) {
-                const key = keyOf(item);
-                if (!key) continue;
-                const prev = merged.get(key);
-                if (!prev || Number(item.addedAt || 0) >= Number(prev.addedAt || 0)) merged.set(key, item);
-            }
-            const next = [...merged.values()].slice(-300);
-            if (next.length !== (record.bookmarks || []).length) {
-                record.bookmarks = next;
+            /*
+             * Putaran 56 — penggabungan memakai aturan yang SAMA dengan sisa aplikasi
+             * (`isSameAnime`), dan perubahan dihitung dari ISI, bukan panjang daftar.
+             *
+             * Dulu: `keyOf` mengambil satu id saja (`anilist || mal || kitsu`), sehingga anime
+             * yang sama dari sumber berbeda (AniList `130003` vs MAL `47917`) tersimpan DUA
+             * KALI — halaman Bookmark menampilkan judul ganda. Dan `next.length !== ...` hanya
+             * menulis saat JUMLAH berubah, jadi bookmark yang sama tetapi lebih baru dari server
+             * dibuang dan `push()` sesudahnya mengirim balik data lokal yang lama.
+             */
+            const merged = mergeBookmarks(record.bookmarks, remote.bookmarks);
+            if (merged.changed) {
+                record.bookmarks = merged.list;
                 updated += 1;
             }
         }
