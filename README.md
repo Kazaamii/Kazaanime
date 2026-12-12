@@ -1933,7 +1933,7 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
-### Peta putaran 32–56 (poster donghua & keselarasan angka, Des 2026)
+### Peta putaran 32–57 (poster donghua & keselarasan angka, Des 2026)
 
 Bagian-bagian di bawah ditulis berurutan saat tiap perbaikan dikerjakan, jadi nomornya tidak selalu
 berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
@@ -1961,6 +1961,7 @@ berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
 | 54 | Percobaan ulang otomatis menghormati batasnya | 1 panel gagal → retry; gagal total → berhenti di 3× |
 | 55 | Pilihan "matikan blokir" disimpan per server, bukan satu kunci | matikan di 1 server → server lain tetap terlindungi |
 | 56 | Sinkronisasi bookmark memakai aturan anime yang sama | 1 anime dengan ID AniList & MAL → 1 entri, bukan 2 |
+| 57 | Panel "Langsung dari situs" = kartu yang tampil | semua hasil tanpa poster → panel hilang + sebabnya |
 
 Yang **tidak** berubah sepanjang putaran ini: kebijakan `imagePolicy: 'blocked'` untuk AnimeXin,
 tanpa proxy gambar dan tanpa spoof Referer. Poster TVmaze (CC BY-SA) tetap dikreditkan di footer
@@ -1996,6 +1997,57 @@ gagal dimuat tetap sama.
 supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di Node, yang membuat
 aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
 gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
+
+### Perubahan perilaku (10 Des 2026 — putaran kelima puluh tujuh: panel "Langsung dari situs" diukur dari kartu yang tampil)
+
+Panel **"Langsung dari AnimeKu & Oploverz"** di halaman hasil pencarian memutuskan
+tampil/sembunyi dari panjang **mentah**:
+
+```js
+siteWrap.hidden = items.length === 0 && !problem;
+…
+renderCards(siteGrid, items, { variant: 'source', … });
+```
+
+Grid itu dirender dengan `variant: 'source'`, dan `renderCards()` membuang kartu tanpa poster
+lewat `visibleCards()` (aturan *"jika tidak bisa diperbaiki maka remove saja"*, putaran 32).
+Bila situs mengembalikan judul tetapi **semuanya** tanpa poster — keadaan yang memang terjadi
+(`Dbs`, `Gu An`) — panel tetap TAMPIL berisi judul bagian, catatan per situs, dan **grid kosong
+tanpa satu pun penjelasan**. Pengguna tidak bisa membedakan "pencarian gagal", "sedang
+berjalan", dan "memang tidak ada hasil".
+
+Putaran 44 sudah menambahkan pesan untuk keadaan ini di grid **utama**, dan putaran 45/48
+membedakan "situs kosong" dari "judulnya ada tetapi belum ada poster" di beranda. Tempat ini
+terlewat — pola yang sama, di layar yang sama, dua panel berdampingan.
+
+**Perbaikan.** Aturannya dipindah ke modul murni `js/ui/site-panel-state.js` (pola
+`subindo-state.js`) supaya bisa diuji tanpa DOM:
+
+```js
+export function sitePanelState({ items = [], problem = null, show }) {
+    const aman = show(items);                       // produksi: visibleCards(list, 'source')
+    const posterless = items.length > 0 && aman.length === 0 && !problem;
+    const hidden = aman.length === 0 && !problem;
+    …
+    return { hidden, items: aman, note, posterless };
+}
+```
+
+`js/search.js` merender `panel.items` (daftar yang sudah disaring) dan memakai `panel.hidden`,
+sehingga ukuran, catatan, dan grid berasal dari daftar yang sama.
+
+| Keadaan | Sebelum | Sesudah |
+| --- | --- | --- |
+| Judul ada, semua tanpa poster | panel tampil kosong tanpa pesan | panel hilang, sebabnya ditulis |
+| Sebagian ada poster | tampil (benar) | tampil (benar) |
+| Situs benar-benar kosong | panel hilang | panel hilang (sama) |
+| Permintaan gagal | panel tampil + alasan | panel tampil + alasan (sama) |
+| Gagal **dan** judul tanpa poster | — | alasan galat yang menang, bukan "tanpa poster" |
+
+**Verifikasi.** `npm test` **720 tes lulus** (2 tes baru, 1 tes lama diperbarui). Tes memakai
+bentuk data nyata dan penyaring yang sama dengan produksi (`visibleCards(list, 'source')`).
+Mutasi: `sitePanelState` kembali mengukur `items` mentah → gagal; syarat `!problem` dicabut →
+gagal; `search.js` merender `items` mentah → dua tes gagal.
 
 ### Perubahan perilaku (10 Des 2026 — putaran kelima puluh enam: sinkronisasi bookmark memakai aturan anime yang sama)
 

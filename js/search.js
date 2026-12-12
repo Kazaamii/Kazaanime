@@ -22,6 +22,7 @@
  */
 import { initLayout } from './ui/layout.js';
 import { renderCards, appendCards, gridMessage, bindCardActions, syncBookmarkButtons, visibleCount, visibleCards } from './ui/card.js';
+import { sitePanelState } from './ui/site-panel-state.js';
 import { showSkeleton } from './ui/skeleton.js';
 import { setSectionNote } from './ui/notice.js';
 import { showToast } from './ui/toast.js';
@@ -252,14 +253,32 @@ function renderSiteResults() {
     if (!siteWrap || !siteGrid) return;
     const items = mode === 'search' && !isSiteTab(state.source) ? state.siteItems : [];
     const problem = mode === 'search' && !isSiteTab(state.source) ? state.siteError : null;
-    // Saat tab situs dipilih, grid utama sudah menampilkan judulnya → panel ini disembunyikan.
-    siteWrap.hidden = items.length === 0 && !problem;
-    if (!items.length) {
+    /*
+     * Putaran 57 — panel diukur dari kartu yang BENAR-BENAR tampil, bukan `.length` mentah.
+     *
+     * Grid ini dirender dengan `variant: 'source'`, jadi `renderCards()` membuang kartu tanpa
+     * poster (aturan "remove saja", putaran 32). Dulu `siteWrap.hidden` hanya melihat panjang
+     * mentah: bila situs mengembalikan judul yang semuanya tanpa poster — keadaan yang memang
+     * terjadi (`Dbs`, `Gu An`) — panel "Langsung dari AnimeKu & Oploverz" tetap TAMPIL dengan
+     * judul bagian, catatan, dan grid kosong tanpa satu pun penjelasan. Pengguna melihat area
+     * hampa dan tidak tahu apakah pencarian gagal, sedang berjalan, atau memang tidak ada hasil.
+     *
+     * Putaran 44 sudah menambahkan pesan untuk keadaan ini di grid UTAMA, dan putaran 45/48
+     * membedakan "situs kosong" dari "judulnya ada tetapi belum ada poster" di beranda. Tempat
+     * ini terlewat. `visibleCards()` dipakai supaya ukurannya sama dengan yang dirender.
+     */
+    const panel = sitePanelState({
+        items,
+        problem: problem ? friendlyError(problem) : null,
+        show: (list) => visibleCards(list, 'source'),
+    });
+    siteWrap.hidden = panel.hidden;
+    if (!panel.items.length) {
         siteGrid.innerHTML = '';
-        if (problem) siteNote.textContent = `Pencarian langsung di AnimeKu & Oploverz belum bisa dimuat (${friendlyError(problem)}).`;
+        siteNote.textContent = panel.note;
         return;
     }
-    renderCards(siteGrid, items, { variant: 'source', isBookmarked, episodeOf: latestEpisodeOf });
+    renderCards(siteGrid, panel.items, { variant: 'source', isBookmarked, episodeOf: latestEpisodeOf });
     /*
      * Putaran 51 — angka per situs memakai kartu yang BENAR-BENAR tampil.
      *
@@ -271,7 +290,7 @@ function renderSiteResults() {
      * `visibleCount`; hanya tempat ini yang terlewat.
      */
     const counts = SITE_SOURCES
-        .map((site) => `${SITE_LABELS[site]} (${visibleCount(items.filter((anime) => siteOfSuggestion(anime) === site), 'source')})`)
+        .map((site) => `${SITE_LABELS[site]} (${visibleCount(panel.items.filter((anime) => siteOfSuggestion(anime) === site), 'source')})`)
         .join(' + ');
     siteNote.innerHTML = String(html`Judul yang sudah tersedia di situs — ${counts}. Klik kartu untuk memutar episodenya; urutan/filter di atas hanya berlaku untuk hasil AniList & Kitsu.`);
 }

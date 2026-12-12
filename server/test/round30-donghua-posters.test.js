@@ -1747,10 +1747,18 @@ test('round51: catatan panel "Langsung dari situs" memakai kartu yang tampil', a
     assert.ok(tampil < mentah, 'perbaikan harus menurunkan angka catatan');
 
     const src = read('js/search.js');
-    assert.match(src, /`\$\{SITE_LABELS\[site\]\} \(\$\{visibleCount\(items\.filter\(\(anime\) => siteOfSuggestion\(anime\) === site\), 'source'\)\}\)`/,
+    /*
+     * Putaran 57: panel sekarang mengukur dari `panel.items` — daftar yang SUDAH disaring
+     * `visibleCards(list, 'source')` beberapa baris di atas. Variannya tetap 'source', jadi
+     * angkanya tetap sama dengan kartu yang dirender; hanya nama variabelnya yang berubah.
+     */
+    assert.match(src, /`\$\{SITE_LABELS\[site\]\} \(\$\{visibleCount\(panel\.items\.filter\(\(anime\) => siteOfSuggestion\(anime\) === site\), 'source'\)\}\)`/,
         'angka per situs di panel harus memakai visibleCount(varian source)');
     assert.doesNotMatch(src, /SITE_LABELS\[site\]\} \(\$\{items\.filter\(\(anime\) => siteOfSuggestion\(anime\) === site\)\.length\}\)/,
         'panjang mentah di panel situs = bug lama');
+    // Angka itu harus bersumber dari daftar yang benar-benar dirender, bukan `items` mentah.
+    assert.doesNotMatch(src, /SITE_LABELS\[site\]\} \(\$\{visibleCount\(items\.filter\(/,
+        'visibleCount(items…) menghitung ulang dari daftar mentah — pakai daftar yang dirender');
 });
 
 /* ------------------------------------------------------------------ */
