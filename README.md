@@ -1933,7 +1933,7 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
-### Peta putaran 32–60 (poster donghua & keselarasan angka, Des 2026)
+### Peta putaran 32–61 (poster donghua & keselarasan angka, Des 2026)
 
 Bagian-bagian di bawah ditulis berurutan saat tiap perbaikan dikerjakan, jadi nomornya tidak selalu
 berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
@@ -1965,6 +1965,7 @@ berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
 | 58 | Domain sah tidak dicap terblokir | CNAME saja → tidak diblokir; server sehat tidak diturunkan |
 | 59 | Judul non-Latin tidak lagi jadi kunci kosong | 4 anime CJK berbeda → tetap 4 di jadwal, bukan 1 |
 | 60 | Sinkron bookmark server tidak menghapus anime lain | `anilist:12345` ≠ `mal:12345`; data lama tidak dobel |
+| 61 | Batas bookmark ditegakkan saat menambah | bookmark ke-301 ditolak + diberitahu, bukan dipangkas saat sync |
 
 Yang **tidak** berubah sepanjang putaran ini: kebijakan `imagePolicy: 'blocked'` untuk AnimeXin,
 tanpa proxy gambar dan tanpa spoof Referer. Poster TVmaze (CC BY-SA) tetap dikreditkan di footer
@@ -2000,6 +2001,41 @@ gagal dimuat tetap sama.
 supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di Node, yang membuat
 aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
 gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
+
+### Perubahan perilaku (13 Des 2026 — putaran keenam puluh satu: batas bookmark ditegakkan saat menambah)
+
+Batas jumlah bookmark ada di tiga tempat, tetapi hanya dua yang menegakkannya:
+
+| Tempat | Batas |
+| --- | --- |
+| `toggleBookmark()` — saat pengguna menambah | **tidak ada** |
+| `mergeBookmarks()` — saat sinkronisasi | 300 (`slice(-max)`) |
+| `account-store.js` — saat menyimpan di server | 300 (`slice(-MAX_BOOKMARKS)`) |
+
+Akibatnya pengguna bisa menyimpan **305** bookmark, lalu sinkronisasi akun berikutnya
+memangkas **5 yang paling lama** tanpa pesan apa pun — bookmark tampak "hilang sendiri".
+`mergeBookmarks()` bahkan melaporkan `changed: true` padahal tidak ada yang ditambahkan,
+hanya dipangkas, sehingga pemangkasan itu ikut tersimpan permanen.
+
+Sekarang penambahan **ditolak** saat batas tercapai, dengan alasan yang bisa ditampilkan UI:
+
+```js
+if (list.length >= MAX_MERGED_BOOKMARKS) { penuh = true; return; }
+...
+if (penuh) return { ok: false, reason: 'limit', limit: MAX_MERGED_BOOKMARKS };
+```
+
+Pesan di `js/ui/layout.js`: *"Bookmark sudah penuh (300 judul). Hapus beberapa dulu untuk
+menambah yang baru."* Batasnya diimpor dari `MAX_MERGED_BOOKMARKS` supaya ketiga tempat tidak
+bisa menyimpang lagi.
+
+Penuh **bukan** terkunci: penghapusan tetap berjalan (ia melewati pemeriksaan batas), dan
+begitu ada ruang, penambahan diterima kembali.
+
+Bukti: `server/test/round61-bookmark-limit.test.js` (3 tes) memakai shim `localStorage` untuk
+menguji perilaku nyata sampai tepat 300 entri. Tiga mutasi diuji dan semuanya tertangkap:
+batas dihapus (2 tes gagal), alasan `limit` diganti `storage` (1 gagal), pengembalian `limit`
+dihapus (1 gagal).
 
 ### Perubahan perilaku (12 Des 2026 — putaran keenam puluh: sinkronisasi akun tidak lagi menghapus bookmark)
 

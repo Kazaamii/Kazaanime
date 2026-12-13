@@ -18,6 +18,7 @@
  */
 import { readCurrentRecord, updateCurrentRecord, onAuthChange } from './auth.js';
 import { createAnime, episodeLabel, isSameAnime } from '../api/normalize.js';
+import { MAX_MERGED_BOOKMARKS } from './bookmark-merge.js';
 
 const EVENT = 'kazanime:bookmarks';
 
@@ -132,12 +133,21 @@ export function isBookmarked(anime) {
 
 /**
  * Tambah/hapus bookmark.
+ *
+ * Putaran 61 — batas jumlah bookmark. `toggleBookmark` dulu mendorong entri TANPA batas,
+ * sementara `mergeBookmarks()` dan server sama-sama memotong di 300 (`slice(-max)`).
+ * Akibatnya: pengguna bisa menyimpan 305 bookmark, lalu sinkronisasi akun berikutnya
+ * memangkas 5 yang PALING LAMA tanpa pesan apa pun — bookmark tampak "hilang sendiri".
+ * Sekarang penambahan ditolak saat batas tercapai (`reason:'limit'`) supaya UI bisa
+ * memberi tahu pengguna, dan tidak ada entri yang dibuang diam-diam.
+ *
  * @param {Anime} anime
- * @returns {{ok:true, bookmarked:boolean} | {ok:false, reason:'auth'|'storage'}}
+ * @returns {{ok:true, bookmarked:boolean} | {ok:false, reason:'auth'|'storage'|'limit', limit?:number}}
  */
 export function toggleBookmark(anime) {
     if (!load()) return { ok: false, reason: 'auth' };
     let bookmarked = false;
+    let penuh = false;
     const saved = updateCurrentRecord((record) => {
         const list = Array.isArray(record.bookmarks) ? record.bookmarks : [];
         const index = list.findIndex((b) => b && sameAnime(b, anime));
@@ -145,12 +155,19 @@ export function toggleBookmark(anime) {
             list.splice(index, 1);
             bookmarked = false;
         } else {
+            // Batas yang sama dengan penggabungan & server: jangan tumbuh melewati `max`,
+            // karena kelebihannya akan dipangkas diam-diam saat sinkronisasi berikutnya.
+            if (list.length >= MAX_MERGED_BOOKMARKS) {
+                penuh = true;
+                return;
+            }
             list.push(toStored(anime));
             bookmarked = true;
         }
         record.bookmarks = list;
     });
     invalidate();
+    if (penuh) return { ok: false, reason: 'limit', limit: MAX_MERGED_BOOKMARKS };
     if (!saved) return { ok: false, reason: 'storage' };
     emit({ reason: bookmarked ? 'add' : 'remove', id: anime.id });
     return { ok: true, bookmarked };
