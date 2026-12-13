@@ -32,10 +32,15 @@ export const MAX_KEYS = 5000;
 /** Prefix key Redis. */
 const REDIS_PREFIX = 'kazanime:like:';
 
-/** Key episode: `slug~ep12` (huruf kecil, angka, ~ . _ : -). */
+/** Key episode: `slug~ep12` (huruf kecil; huruf/angka aksara apa pun + ~ . _ : -). */
 export function normalizeKey(value) {
     const key = String(value || '').trim().toLowerCase();
-    if (!/^[a-z0-9][a-z0-9~._:-]{0,119}$/.test(key)) return null;
+    // Putaran 62 — dulu hanya `[a-z0-9~._:-]`, sehingga key dari judul non-Latin
+    // (Mandarin/Kanji/Hangul/Kiril) SELALU ditolak dan tombol Like tidak pernah berfungsi
+    // untuk anime itu. Sekarang huruf dari aksara apa pun diterima — pola yang sama dengan
+    // `titleKey()` (putaran 59) dan `episodeKey()` di klien (putaran 62).
+    // Karakter pertama tetap wajib huruf/angka supaya key tidak diawali pemisah.
+    if (!/^[\p{L}\p{N}][\p{L}\p{N}~._:-]{0,119}$/u.test(key)) return null;
     return key;
 }
 
