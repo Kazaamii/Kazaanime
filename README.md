@@ -1933,7 +1933,7 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
-### Peta putaran 32–59 (poster donghua & keselarasan angka, Des 2026)
+### Peta putaran 32–60 (poster donghua & keselarasan angka, Des 2026)
 
 Bagian-bagian di bawah ditulis berurutan saat tiap perbaikan dikerjakan, jadi nomornya tidak selalu
 berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
@@ -1964,6 +1964,7 @@ berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
 | 57 | Panel "Langsung dari situs" = kartu yang tampil | semua hasil tanpa poster → panel hilang + sebabnya |
 | 58 | Domain sah tidak dicap terblokir | CNAME saja → tidak diblokir; server sehat tidak diturunkan |
 | 59 | Judul non-Latin tidak lagi jadi kunci kosong | 4 anime CJK berbeda → tetap 4 di jadwal, bukan 1 |
+| 60 | Sinkron bookmark server tidak menghapus anime lain | `anilist:12345` ≠ `mal:12345`; data lama tidak dobel |
 
 Yang **tidak** berubah sepanjang putaran ini: kebijakan `imagePolicy: 'blocked'` untuk AnimeXin,
 tanpa proxy gambar dan tanpa spoof Referer. Poster TVmaze (CC BY-SA) tetap dikreditkan di footer
@@ -1999,6 +2000,42 @@ gagal dimuat tetap sama.
 supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di Node, yang membuat
 aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
 gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
+
+### Perubahan perilaku (12 Des 2026 — putaran keenam puluh: sinkronisasi akun tidak lagi menghapus bookmark)
+
+`sync()` di `server/lib/account-store.js` menggabungkan bookmark milik klien ke data server.
+Kunci identitasnya dulu diambil dari **satu** ID mentah:
+
+```js
+const id = item.ids?.anilist || item.ids?.mal || item.ids?.kitsu || item.id;
+if (id) return `id:${id}`;
+```
+
+AniList, MAL, dan Kitsu punya ruang ID yang **bertumpang tindih**, dan `item.id` di klien sudah
+ber-namespace sementara `item.ids` masih mentah. Dua akibat, keduanya merusak data pengguna:
+
+| Kasus | Sebelum | Sesudah |
+| --- | --- | --- |
+| AniList `12345` vs MAL `12345` — dua anime **berbeda** | sama-sama `id:12345` → dianggap satu, yang lebih lama **DIHAPUS dari server** | dua kunci berbeda, keduanya tersimpan |
+| Anime sama, satu entri punya `ids` dan satu hanya `id` | `id:12345` ≠ `id:anilist:12345` → anime yang sama **tersimpan dua kali** | bertemu di kunci yang sama, satu entri |
+
+Perbaikannya memakai aturan yang **sudah dipakai klien**: bandingkan per jenis ID, jangan
+pernah mencampurnya.
+
+```js
+for (const kind of ['anilist', 'mal', 'kitsu']) {
+    const value = ids[kind];
+    if (value !== undefined && value !== null && value !== '') return `${kind}:${value}`;
+}
+// item.id ber-namespace (`anilist:130003`) dibaca sebagai ID jenisnya sendiri.
+```
+
+Putaran 56 sudah memperbaiki logika yang sama di klien (`js/services/bookmark-merge.js` memakai
+`isSameAnime`), tetapi salinan di server tertinggal. Sekarang keduanya konsisten.
+
+Bukti: `server/test/round60-account-bookmark-key.test.js` (4 tes) memakai adapter memori untuk
+menguji `sync()` langsung. Tiga mutasi diuji dan semuanya tertangkap: rumus lama dikembalikan
+(2 tes gagal), `item.id` tidak dinormalisasi (1 gagal), prefiks jenis ID dihapus (1 gagal).
 
 ### Perubahan perilaku (11 Des 2026 — putaran kelima puluh sembilan: judul non-Latin tidak lagi jadi kunci kosong)
 

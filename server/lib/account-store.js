@@ -171,6 +171,50 @@ const safeEqual = (a, b) => {
 /* Store                                                               */
 /* ------------------------------------------------------------------ */
 /**
+ * Kunci identitas satu bookmark saat menggabungkan data klien dengan data server.
+ *
+ * Putaran 60 — dulu fungsi ini ada di dalam `sync()` dan mengambil SATU id mentah:
+ *
+ *     const id = item.ids?.anilist || item.ids?.mal || item.ids?.kitsu || item.id;
+ *     if (id) return `id:${id}`;
+ *
+ * Dua akibat nyata, keduanya menghilangkan/meduplikasi bookmark pengguna:
+ *
+ *  1. Benturan antar jenis ID. AniList, MAL, dan Kitsu punya ruang ID yang BERTUMPANG
+ *     tindih. `{ids:{anilist:12345}}` dan `{ids:{mal:12345}}` sama-sama jadi `id:12345`,
+ *     sehingga dua anime BERBEDA dianggap satu dan yang lebih lama DIHAPUS dari server.
+ *  2. Anime yang sama, kunci berbeda. `item.id` di klien sudah ber-namespace
+ *     (`anilist:12345`), sedangkan `item.ids.anilist` masih mentah (`12345`). Bookmark lama
+ *     tanpa `ids` menghasilkan `id:anilist:12345`, bookmark baru menghasilkan `id:12345`,
+ *     sehingga anime yang SAMA tersimpan dua kali.
+ *
+ * Aturannya sekarang sama dengan `isSameAnime()` di klien (dipakai `mergeBookmarks` lewat
+ * `bookmark-merge.js`): bandingkan per jenis ID, jangan pernah mencampurnya. Prefiks jenis
+ * membuat `anilist:12345` dan `mal:12345` dua kunci berbeda. `item.id` yang sudah
+ * ber-namespace juga dikenali supaya data lama dan baru bertemu di kunci yang sama.
+ */
+function bookmarkKeyOf(item) {
+    if (!item || typeof item !== 'object') return null;
+    const ids = item.ids && typeof item.ids === 'object' ? item.ids : {};
+    // Per jenis ID, sesuai urutan prioritas klien: AniList → MAL → Kitsu.
+    for (const kind of ['anilist', 'mal', 'kitsu']) {
+        const value = ids[kind];
+        if (value !== undefined && value !== null && value !== '') return `${kind}:${value}`;
+    }
+    // `item.id` dari klien sudah ber-namespace (`anilist:…`, `mal:…`, `kitsu:…`, `animeku:…`,
+    // `title:…`). ID metadata dibaca sebagai ID jenisnya sendiri, supaya bookmark lama yang
+    // hanya punya `id` bertemu dengan bookmark baru yang punya `ids` di kunci yang SAMA.
+    const raw = String(item.id || '').trim();
+    if (raw) {
+        const named = /^(anilist|mal|kitsu):(.+)$/.exec(raw);
+        if (named) return `${named[1]}:${named[2]}`;
+        return `id:${raw}`;
+    }
+    if (!item.title) return null;
+    return `t:${String(item.title).toLowerCase()}|${item.episode ?? ''}`;
+}
+
+/**
  * @param {{adapter?: object|null, reason?: string}} [override] dipakai tes
  */
 export function createAccountStore(override = {}) {
@@ -299,14 +343,8 @@ export function createAccountStore(override = {}) {
 
             if (Array.isArray(bookmarks)) {
                 const byKey = new Map();
-                const keyOf = (item) => {
-                    if (!item || typeof item !== 'object') return null;
-                    const id = item.ids?.anilist || item.ids?.mal || item.ids?.kitsu || item.id;
-                    if (id) return `id:${id}`;
-                    return item.title ? `t:${String(item.title).toLowerCase()}|${item.episode ?? ''}` : null;
-                };
                 for (const item of [...record.bookmarks, ...bookmarks]) {
-                    const key = keyOf(item);
+                    const key = bookmarkKeyOf(item);
                     if (!key) continue;
                     const prev = byKey.get(key);
                     if (!prev || Number(item.addedAt || 0) >= Number(prev.addedAt || 0)) byKey.set(key, item);
