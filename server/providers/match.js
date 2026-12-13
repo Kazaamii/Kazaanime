@@ -61,7 +61,16 @@ export function bestTitleMatch(candidates, titlesOf, wanted, { year = null, year
     return best;
 }
 
-/** Judul unik (maks n) untuk dipakai sebagai kata kunci pencarian. */
+/**
+ * Judul unik (maks n) untuk dipakai sebagai kata kunci pencarian.
+ *
+ * Putaran 59 — `titleKey()` sekarang mempertahankan huruf non-Latin, jadi ia TIDAK LAGI
+ * bisa dipakai sebagai penyaring "judul yang bisa dicari". Dulu judul Mandarin/Kanji
+ * menghasilkan kunci kosong dan otomatis terbuang. Tanpa penyaring di bawah, judul CJK akan
+ * LOLOS dan memakan slot kueri (n=2 untuk anizone/reanime), mendorong keluar judul Latin
+ * yang justru bisa ditemukan mesin pencari situs tujuan. Saringan Latin ditulis eksplisit
+ * di sini supaya niatnya jelas dan tidak bergantung pada kebetulan rumus `titleKey`.
+ */
 export function uniqueTitles(list, n = 4) {
     const seen = new Set();
     const out = [];
@@ -69,6 +78,8 @@ export function uniqueTitles(list, n = 4) {
         const s = String(t || '').replace(/\s+/g, ' ').trim().slice(0, 100);
         const k = titleKey(s);
         if (!k || seen.has(k)) continue;
+        // Kata kunci harus bisa dicari: tolak judul yang tidak punya huruf Latin sama sekali.
+        if (!/\p{Script=Latin}/u.test(s)) continue;
         seen.add(k);
         out.push(s);
         if (out.length >= n) break;
