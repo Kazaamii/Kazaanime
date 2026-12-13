@@ -51,6 +51,10 @@ export function toggleBookmarkWithFeedback(anime) {
             pendingBookmark = anime;
             openAuthModal('login');
             showToast('Login dulu untuk bookmark anime!', 'info');
+        } else if (res.reason === 'limit') {
+            // Putaran 61: batas jumlah bookmark. Dulu penambahan dibiarkan tumbuh melewati
+            // batas, lalu sinkronisasi memangkas yang paling lama tanpa pesan.
+            showToast(`Bookmark sudah penuh (${res.limit} judul). Hapus beberapa dulu untuk menambah yang baru.`, 'info');
         } else {
             showToast('Gagal mengubah bookmark (penyimpanan browser penuh/diblokir).', 'error');
         }
