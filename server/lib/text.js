@@ -24,13 +24,34 @@ export function slugify(text) {
         .slice(0, 80);
 }
 
-/** Kunci pembanding judul: huruf kecil + alfanumerik saja (sama dengan titleKey di frontend). */
+/**
+ * Kunci pembanding judul: huruf kecil + huruf/angka, tanpa spasi & tanda baca.
+ *
+ * Putaran 59 — dulu rumus ini `replace(/[^a-z0-9]+/g, '')`, yang membuang SEMUA huruf
+ * non-Latin. Judul berhuruf Mandarin/Kanji/Hangul/Kiril/Arab menghasilkan string KOSONG,
+ * dan pemanggil yang memakai hasilnya sebagai kunci dedupe/pencocokan jadi saling menimpa:
+ *
+ *   `server/sources/index.js` (jadwal rilis) — 4 anime CJK berbeda → hanya 1 yang tersisa,
+ *     3 judul HILANG dari jadwal.
+ *   `server/sources/animeku.js` (rilis terbaru) — `byTitle` menyusut jadi satu kunci `''`,
+ *     lalu episode dari anime LAIN dipetakan ke kartu pertama: slug, URL, dan judulnya
+ *     ikut salah (kartu episode bisa membuka anime yang berbeda).
+ *
+ * Sekarang huruf non-Latin DIPERTAHANKAN (NFKD untuk diakritik + buang tanda baca/spasi), sehingga
+ * `titleKey('吞噬星空')` ≠ `titleKey('斗罗大陆')`. Judul Latin tetap menghasilkan kunci yang
+ * sama seperti sebelumnya (`'Pokémon'` → `'pokemon'`), jadi cache & pencocokan lama tidak
+ * berubah. Hasilnya tetap lebih baik daripada string kosong; pemanggil yang memang HANYA
+ * ingin huruf Latin (mis. kueri pencarian) sudah menyaringnya sendiri.
+ */
 export function titleKey(text) {
     return String(text || '')
+        // NFKD memecah huruf beraksen jadi huruf dasar + tanda diakritik, yang lalu dibuang:
+        // 'Pokémon' → 'pokemon' (perilaku lama dipertahankan).
         .normalize('NFKD')
-        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[\u0300-\u036f]+/g, '')
         .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '');
+        // Sisakan huruf & angka dari aksara APA PUN; buang spasi, tanda baca, simbol.
+        .replace(/[^\p{L}\p{N}]+/gu, '');
 }
 
 /** "Yi Nian Yong Heng [A Will Eternal]" → { main: "Yi Nian Yong Heng", alt: "A Will Eternal" } */

@@ -1933,7 +1933,7 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
-### Peta putaran 32–58 (poster donghua & keselarasan angka, Des 2026)
+### Peta putaran 32–59 (poster donghua & keselarasan angka, Des 2026)
 
 Bagian-bagian di bawah ditulis berurutan saat tiap perbaikan dikerjakan, jadi nomornya tidak selalu
 berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
@@ -1963,6 +1963,7 @@ berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
 | 56 | Sinkronisasi bookmark memakai aturan anime yang sama | 1 anime dengan ID AniList & MAL → 1 entri, bukan 2 |
 | 57 | Panel "Langsung dari situs" = kartu yang tampil | semua hasil tanpa poster → panel hilang + sebabnya |
 | 58 | Domain sah tidak dicap terblokir | CNAME saja → tidak diblokir; server sehat tidak diturunkan |
+| 59 | Judul non-Latin tidak lagi jadi kunci kosong | 4 anime CJK berbeda → tetap 4 di jadwal, bukan 1 |
 
 Yang **tidak** berubah sepanjang putaran ini: kebijakan `imagePolicy: 'blocked'` untuk AnimeXin,
 tanpa proxy gambar dan tanpa spoof Referer. Poster TVmaze (CC BY-SA) tetap dikreditkan di footer
@@ -1998,6 +1999,51 @@ gagal dimuat tetap sama.
 supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di Node, yang membuat
 aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
 gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
+
+### Perubahan perilaku (11 Des 2026 — putaran kelima puluh sembilan: judul non-Latin tidak lagi jadi kunci kosong)
+
+`server/lib/text.js` — `titleKey()` dipakai seluruh adapter sebagai kunci pembanding judul.
+Rumusnya lama:
+
+```js
+String(text || '').normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '');
+```
+
+`[^a-z0-9]` membuang **semua** huruf di luar a-z. Judul berhuruf Mandarin, Kanji, Hangul,
+Kiril, atau Arab karenanya menghasilkan string **kosong** — dan pemanggil yang memakai hasilnya
+sebagai kunci dedupe/pencocokan lalu saling menimpa. Dua akibat yang bisa dilihat pengguna:
+
+| Tempat | Sebelum | Sesudah |
+| --- | --- | --- |
+| Jadwal rilis (`getSchedule()`) — 4 anime CJK berbeda | hanya **1** bertahan, 3 judul **hilang** | keempatnya tampil |
+| Rilis terbaru Animeku — episode CJK dipetakan ke kartu seri | semua seri menyusut jadi satu kunci `''`; episode anime **lain** memakai slug/judul kartu pertama, kartu itu membuka anime **yang salah** | tiap seri cocok ke kartunya sendiri |
+
+Perbaikannya mempertahankan huruf dari aksara apa pun, bukan hanya a-z:
+
+```js
+.normalize('NFKD')
+.replace(/[\u0300-\u036f]+/g, '')   // diakritik tetap dibuang: 'Pokémon' → 'pokemon'
+.toLowerCase()
+.replace(/[^\p{L}\p{N}]+/gu, '');   // sisakan huruf & angka, aksara apa pun
+```
+
+Perilaku Latin **tidak berubah** — `'Pokémon'` = `'Pokemon'`, `'ONE PIECE'` = `'one piece'` —
+jadi cache dan pencocokan yang sudah ada tetap sahih.
+
+Satu tempat justru butuh kebalikannya. `server/providers/match.js::uniqueTitles()` memilih kata
+kunci untuk **mesin pencari situs sumber**. Dulu judul CJK terbuang dengan sendirinya karena
+kuncinya kosong; setelah perbaikan di atas judul itu akan lolos dan **memakan slot kueri**
+(`n=2` di anizone/reanime), mendorong keluar judul Latin yang justru bisa ditemukan. Karena itu
+saringan Latin sekarang ditulis **eksplisit** di sana, tidak lagi bergantung pada kebetulan
+rumus `titleKey`.
+
+Yang **tidak** diubah: `uniqueTitles()` di klien (`js/api/streams.js`) tetap membuang judul tanpa
+huruf Latin — situs sumber memang tidak bisa dicari dengan judul CJK, jadi membuangnya di sana
+adalah perilaku yang benar.
+
+Bukti: `server/test/round59-cjk-title-key.test.js` (3 tes) menguji kunci, jadwal lewat
+`createRegistry`, dan saringan kueri. Tiga mutasi diuji dan semuanya tertangkap: rumus lama
+kembali (2 tes gagal), NFKD dibuang (2 gagal), saringan Latin dihapus (1 gagal).
 
 ### Perubahan perilaku (10 Des 2026 — putaran kelima puluh delapan: domain sah tidak lagi dicap "terblokir")
 
