@@ -30,12 +30,17 @@ export function readKeys(value) {
     const parts = [...new Set(raw.split(',').map((part) => part.trim()).filter(Boolean))];
     if (!parts.length) throw badRequest('Parameter keys wajib diisi (pisahkan dengan koma).');
     if (parts.length > MAX_KEYS_PER_REQUEST) throw badRequest(`Maksimal ${MAX_KEYS_PER_REQUEST} key per permintaan.`);
+    // Putaran 62 — dulu key yang tidak valid melempar badRequest, sehingga SATU key buruk
+    // menggagalkan hitungan untuk SEMUA episode dalam permintaan itu (tombol Like episode
+    // lain ikut kosong). Hitungan bersifat "sebaik yang bisa diberikan": key yang sah
+    // dipakai, yang tidak valid dilewati. Permintaan hanya ditolak bila tak ada satu pun
+    // key yang bisa dihitung.
     const keys = [];
     for (const part of parts) {
         const key = normalizeKey(part);
-        if (!key) throw badRequest(`Key tidak valid: ${part.slice(0, 60)}`);
-        keys.push(key);
+        if (key && !keys.includes(key)) keys.push(key);
     }
+    if (!keys.length) throw badRequest('Tidak ada key yang valid pada parameter keys.');
     return keys;
 }
 

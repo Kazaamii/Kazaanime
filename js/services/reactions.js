@@ -21,13 +21,33 @@ import { API_CONFIG, STORAGE_KEYS } from '../config.js';
 import { storage } from './storage.js';
 import { fetchJSON } from '../api/http.js';
 
-/** Key episode yang dipakai backend: `slug~ep12` (huruf kecil, [a-z0-9~._:-]). */
+/**
+ * Key episode yang dipakai backend: `slug~ep12` (huruf kecil).
+ *
+ * Backend menerima `^[a-z0-9][a-z0-9~._:-]{0,119}$` (lihat `normalizeKey()` di
+ * `server/lib/reaction-store.js`). Dua cacat lama membuat key dari fungsi ini DITOLAK:
+ *
+ *  1. Huruf non-Latin dibuang seluruhnya, karena penyaringnya hanya `[a-z0-9~._:-]`.
+ *     Anime berjudul Mandarin/Kanji/Hangul/Kiril menghasilkan base KOSONG, sehingga
+ *     `refreshLikes()` di watch.js langsung berhenti (`if (!key) return`) — tombol Like
+ *     tidak pernah berfungsi untuk anime itu, tanpa pesan apa pun. Sekarang huruf dari
+ *     aksara apa pun DIPERTAHANKAN (pola yang sama dengan `titleKey()` putaran 59).
+ *  2. Hanya `-` dan `.` yang dibuang dari awal/akhir, padahal backend menolak SEMUA
+ *     awalan selain `[a-z0-9]` — judul seperti `_One Piece` atau `~Naruto` menghasilkan
+ *     key yang diawali `_`/`~` dan ditolak server. Sekarang awal/akhir dipangkas sampai
+ *     karakter pertama/terakhir benar-benar alfanumerik.
+ *
+ * Panjangnya tetap ≤ 120 dan hanya memakai karakter yang diterima backend, jadi key yang
+ * dihasilkan selalu valid.
+ */
 export function episodeKey({ slug, title, ep } = {}) {
     const base = String(slug || title || '').toLowerCase()
         .replace(/^backend:/, '')
-        .replace(/[^a-z0-9~._:-]+/g, '-')
+        // `~`, `.`, `_`, `:` diterima backend; sisanya jadi pemisah `-`.
+        .replace(/[^\p{L}\p{N}~._:-]+/gu, '-')
         .replace(/-+/g, '-')
-        .replace(/^[-.]+|[-.]+$/g, '')
+        // Backend mensyaratkan karakter PERTAMA & TERAKHIR alfanumerik.
+        .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')
         .slice(0, 100);
     if (!base) return '';
     const number = Number(ep);

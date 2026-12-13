@@ -1933,7 +1933,7 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
-### Peta putaran 32–61 (poster donghua & keselarasan angka, Des 2026)
+### Peta putaran 32–62 (poster donghua & keselarasan angka, Des 2026)
 
 Bagian-bagian di bawah ditulis berurutan saat tiap perbaikan dikerjakan, jadi nomornya tidak selalu
 berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
@@ -1966,6 +1966,7 @@ berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
 | 59 | Judul non-Latin tidak lagi jadi kunci kosong | 4 anime CJK berbeda → tetap 4 di jadwal, bukan 1 |
 | 60 | Sinkron bookmark server tidak menghapus anime lain | `anilist:12345` ≠ `mal:12345`; data lama tidak dobel |
 | 61 | Batas bookmark ditegakkan saat menambah | bookmark ke-301 ditolak + diberitahu, bukan dipangkas saat sync |
+| 62 | Tombol Suka berfungsi untuk anime berjudul non-Latin | judul CJK → key valid, tidak lagi kosong/ditolak |
 
 Yang **tidak** berubah sepanjang putaran ini: kebijakan `imagePolicy: 'blocked'` untuk AnimeXin,
 tanpa proxy gambar dan tanpa spoof Referer. Poster TVmaze (CC BY-SA) tetap dikreditkan di footer
@@ -2001,6 +2002,36 @@ gagal dimuat tetap sama.
 supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di Node, yang membuat
 aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
 gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
+
+### Perubahan perilaku (14 Des 2026 — putaran keenam puluh dua: tombol Suka berfungsi untuk judul non-Latin)
+
+Key episode untuk hitungan "Suka" disusun klien (`episodeKey()`) lalu divalidasi server
+(`normalizeKey()`). Keduanya memakai penyaring yang **hanya** mengenal `[a-z0-9~._:-]`, dengan
+tiga akibat berbeda:
+
+| Kasus | Sebelum | Sesudah |
+| --- | --- | --- |
+| Judul Mandarin/Kanji/Hangul/Kiril | base **kosong** → `refreshLikes()` berhenti di `if (!key) return`; tombol Like tidak pernah berfungsi, **tanpa pesan** | key valid, Like jalan |
+| Judul diawali `_` / `~` / `:` (mis. `_One Piece`) | klien hanya membuang `-`/`.` → server menolak key | awal/akhir dipangkas sampai alfanumerik |
+| Satu key buruk di antara yang sah | `readKeys()` melempar `badRequest` → **seluruh** hitungan dalam permintaan ikut gagal | key sah tetap dipakai, yang buruk dilewati |
+
+Perbaikannya memakai pola yang sama dengan `titleKey()` putaran 59 — huruf dari aksara apa pun
+diterima, di **kedua** sisi:
+
+```js
+// klien
+.replace(/[^\p{L}\p{N}~._:-]+/gu, '-')
+.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')   // backend wajib alfanumerik di tepi
+// server
+if (!/^[\p{L}\p{N}][\p{L}\p{N}~._:-]{0,119}$/u.test(key)) return null;
+```
+
+Key bentuk lama (`animeku~naruto~ep1`) **tidak berubah**, jadi hitungan yang sudah ada tetap sahih.
+
+Bukti: `server/test/round62-reaction-key.test.js` (4 tes) menguji klien dan server sekaligus,
+termasuk lewat `readKeys()` yang sebenarnya. Empat mutasi diuji dan semuanya tertangkap:
+penyaring klien dikembalikan (1 tes gagal), pemangkasan tepi dikembalikan (1 gagal), penyaring
+server dikembalikan (2 gagal), `readKeys` kembali melempar (1 gagal).
 
 ### Perubahan perilaku (13 Des 2026 — putaran keenam puluh satu: batas bookmark ditegakkan saat menambah)
 
