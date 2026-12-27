@@ -1,6 +1,6 @@
 /**
  * Kazanime — round62-reaction-key.test.js
- * Putaran 62 (23 Okt 2026).
+ * Putaran 62 (14 Des 2026).
  *
  * Yang dijaga tes ini — tombol "Suka" tidak pernah berfungsi untuk sebagian anime.
  *

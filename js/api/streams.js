@@ -93,7 +93,17 @@ export function listStreamServers(anime, ep) {
 /** Maks. kata kunci berbeda yang dicari per anime (tiap kata kunci = 1 request backend, di-cache). */
 const MAX_SEARCH_TITLES = 4;
 
-/** Daftar judul → tanpa duplikat (titleKey), tanpa kosong. */
+/**
+ * Daftar judul → tanpa duplikat (titleKey), tanpa kosong.
+ *
+ * Putaran 63 — judul tanpa huruf Latin (mis. judul Mandarin asli) disaring EKSPLISIT di
+ * sini: daftar ini menjadi kata kunci pencarian situs sumber, dan judul CJK tidak bisa
+ * ditemukan mesin pencari situs itu. Dulu penyaringan terjadi tidak sengaja karena
+ * `titleKey()` klien menghasilkan kunci kosong untuk CJK; sejak `titleKey()` mempertahankan
+ * huruf non-Latin (cerminan putaran 59 server), tanpa saringan ini judul CJK akan lolos dan
+ * memakan slot kueri (`MAX_SEARCH_TITLES`) milik judul Latin yang bisa ditemukan — pola yang
+ * sama dengan `uniqueTitles()` di `server/providers/match.js`.
+ */
 function uniqueTitles(list) {
     const seen = new Set();
     return list
@@ -101,6 +111,7 @@ function uniqueTitles(list) {
         .filter((t) => {
             const k = titleKey(t);
             if (!k || seen.has(k)) return false;
+            if (!/\p{Script=Latin}/u.test(t)) return false;
             seen.add(k);
             return true;
         });

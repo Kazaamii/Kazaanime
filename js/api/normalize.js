@@ -85,9 +85,23 @@ export function slugify(text) {
         .slice(0, 80);
 }
 
-/** Kunci pembanding judul (dedupe lintas sumber). */
+/**
+ * Kunci pembanding judul (dedupe lintas sumber).
+ *
+ * Putaran 63 — salinan klien ini terlewat saat putaran 59 memperbaiki rumus yang sama di
+ * server (`server/lib/text.js`): rumus lama `[^a-z0-9]` membuang semua huruf non-Latin,
+ * sehingga judul CJK menghasilkan kunci kosong dan pemanggil dedupe/pencocokan
+ * (`dedupeKeys`, `isSameAnime`, `titleQueryVariants`) saling menimpa atau selalu gagal.
+ * Sekarang huruf dari aksara apa pun dipertahankan (NFKD untuk diakritik terlebih dulu,
+ * supaya 'Pokémon' → 'pokemon' seperti server); pemanggil yang hanya ingin judul Latin
+ * (kata kunci pencarian di `js/api/streams.js`) menyaringnya sendiri secara eksplisit.
+ */
 export function titleKey(text) {
-    return String(text || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    return String(text || '')
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]+/g, '')
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu, '');
 }
 
 /**
