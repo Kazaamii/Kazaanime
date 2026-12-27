@@ -1933,7 +1933,7 @@ Perbaikan:
    benar-benar diam tetap diputus tanpa membuka circuit), segmen lewat `/api/stream/hls`, dan
    perpindahan domain ReAnime. Total `npm test` **634 tes lulus**.
 
-### Peta putaran 32–62 (poster donghua & keselarasan angka, Des 2026)
+### Peta putaran 32–63 (poster donghua & keselarasan angka, Des 2026)
 
 Bagian-bagian di bawah ditulis berurutan saat tiap perbaikan dikerjakan, jadi nomornya tidak selalu
 berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
@@ -1967,6 +1967,7 @@ berurutan di dokumen. Peta ini menyusunnya menurut urutan sebenarnya:
 | 60 | Sinkron bookmark server tidak menghapus anime lain | `anilist:12345` ≠ `mal:12345`; data lama tidak dobel |
 | 61 | Batas bookmark ditegakkan saat menambah | bookmark ke-301 ditolak + diberitahu, bukan dipangkas saat sync |
 | 62 | Tombol Suka berfungsi untuk anime berjudul non-Latin | judul CJK → key valid, tidak lagi kosong/ditolak |
+| 63 | Kunci judul klien mempertahankan huruf non-Latin | dedupe CJK tanpa ID jalan di frontend; slot kueri pencarian tetap khusus Latin |
 
 Yang **tidak** berubah sepanjang putaran ini: kebijakan `imagePolicy: 'blocked'` untuk AnimeXin,
 tanpa proxy gambar dan tanpa spoof Referer. Poster TVmaze (CC BY-SA) tetap dikreditkan di footer
@@ -2002,6 +2003,46 @@ gagal dimuat tetap sama.
 supaya bisa diimpor tanpa DOM — `home.js` melempar `window is not defined` di Node, yang membuat
 aturan ini sebelumnya tidak pernah diuji dengan angka. Mutasi kembali ke `items.length` mentah →
 gagal: *"panel yang seluruhnya tanpa poster WAJIB disebut di catatan"*.
+
+### Perubahan perilaku (15 Des 2026 — putaran keenam puluh tiga: kunci judul klien mempertahankan huruf non-Latin)
+
+`titleKey()` klien (`js/api/normalize.js`) adalah salinan dari rumus server yang diperbaiki pada
+putaran 59, tetapi salinannya tidak ikut diubah: ia tetap memakai `replace(/[^a-z0-9]/g, '')`,
+sehingga judul Mandarin/Kanji/Hangul/Kiril/Arab menghasilkan kunci **kosong** di frontend.
+Untuk anime CJK tanpa ID pembanding, akibatnya:
+
+| Kasus | Sebelum | Sesudah |
+| --- | --- | --- |
+| `dedupeKeys()` di `mergeAnimeLists()`, rekomendasi, dan saran pencarian | kunci `[]` → duplikat lintas sumber tidak terdeteksi; anime yang sedang dibuka tidak bisa dikeluarkan dari rekomendasi | kunci `t:<judul>` sendiri → duplikat dibuang, anime CJK yang berbeda tetap tampil |
+| `isSameAnime()` (bookmark/riwayat tanpa ID sejenis yang bisa dibandingkan) | judul CJK yang identik tetap `false` | cocok lewat kunci judul, sesuai kontrak fungsinya |
+| `titleQueryVariants()` | varian judul CJK dibuang (`!key` pada kunci kosong) | varian dipertahankan |
+
+Perbaikannya meniru rumus server persis (NFKD + buang diakritik + huruf/angka aksara apa pun),
+sehingga kedua sisi menghasilkan kunci yang sama:
+
+```js
+// js/api/normalize.js (sebelumnya hanya .replace(/[^a-z0-9]+/g, ''))
+.normalize('NFKD')
+.replace(/[\u0300-\u036f]+/g, '')
+.toLowerCase()
+.replace(/[^\p{L}\p{N}]+/gu, '')
+```
+
+Satu konsekuensi yang dijaga: `uniqueTitles()` di `js/api/streams.js` selama ini menyaring judul
+CJK dari kata kunci pencarian situs *secara tidak sengaja*, lewat kunci kosong itu. Setelah
+`titleKey()` mempertahankan huruf CJK, saringan Latin ditulis **eksplisit**
+(`/\p{Script=Latin}/u`) — sama seperti `server/providers/match.js` sejak putaran 59 — supaya
+judul CJK tidak memakan slot kueri (`MAX_SEARCH_TITLES`) dan mendorong judul Latin terakhir keluar
+dari pencarian utama. Kunci Latin polos tidak berubah (`ONE PIECE` → `onepiece`); huruf beraksen
+kini sama dengan server (`Pokémon` → `pokemon`). Kunci judul tidak pernah disimpan, jadi tidak ada
+data lama yang terdampak.
+
+Bukti: `server/test/round63-client-title-key.test.js` (6 tes: kunci, `dedupeKeys`,
+`mergeAnimeLists`, `isSameAnime`, `titleQueryVariants`, dan pencarian padanan situs lewat
+`findBackendMatches()` dengan fetch stub). Dua mutasi diuji dan keduanya tertangkap: regex
+Latin-only lama dikembalikan → 5 tes gagal; saringan Latin di `streams.js` dihapus → 1 tes gagal
+(padanan "Perfect World" tidak lagi ditemukan). `npm test` **741 tes lulus**. Sekalian header
+tanggal pada tes putaran 62 diselaraskan dengan bagian di bawahnya (14 Des 2026).
 
 ### Perubahan perilaku (14 Des 2026 — putaran keenam puluh dua: tombol Suka berfungsi untuk judul non-Latin)
 
